@@ -50,7 +50,7 @@ def punch(request):
             if last and (timezone.now() - last.at).total_seconds() < REPEAT_SECONDS:
                 raise PunchError("انت لسه بصمت من شوية")
             kind = next_kind(request.user)
-            near = nearest_workplace(lat, lng)
+            near = nearest_workplace(lat, lng, request.user)
             a = Attendance(user=request.user, kind=kind, latitude=lat, longitude=lng, accuracy_m=acc,
                            ip=client_ip(request)[:64],
                            device=request.META.get("HTTP_USER_AGENT", "")[:200],

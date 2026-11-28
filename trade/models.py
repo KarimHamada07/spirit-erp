@@ -1549,8 +1549,10 @@ for _model, _prop, _label in [(PurchaseInvoice, "total", "الإجمالي"), (S
 
 # ================= المأموريات =================
 class Mission(models.Model):
-    OPEN, DONE = "open", "done"
-    STATUSES = [(OPEN, "شغالة"), (DONE, "خلصت")]
+    PLANNED, OPEN, DONE = "planned", "open", "done"
+    STATUSES = [(PLANNED, "طلب (لسه ما بدأتش)"), (OPEN, "شغالة"), (DONE, "خلصت")]
+    KINDS = [("internal", "داخلية"), ("external", "خارجية")]
+    APPROVALS = [("pending", "مستنية موافقة"), ("approved", "اتوافق عليها"), ("rejected", "اترفضت")]
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="missions",
                              verbose_name="الموظف")
     purpose = models.CharField("الغرض", max_length=200)
@@ -1559,11 +1561,22 @@ class Mission(models.Model):
                                  verbose_name="العميل")
     supplier = models.ForeignKey(Supplier, on_delete=models.SET_NULL, null=True, blank=True,
                                  verbose_name="المورد")
-    status = models.CharField("الحالة", max_length=5, choices=STATUSES, default=OPEN, db_index=True)
+    status = models.CharField("الحالة", max_length=8, choices=STATUSES, default=OPEN, db_index=True)
     started_at = models.DateTimeField("البداية", default=timezone.now, db_index=True)
     ended_at = models.DateTimeField("النهاية", null=True, blank=True)
+    # طلب المأمورية: بيتوافق عليه من مدير الحسابات قبل ما يبدأ
+    kind = models.CharField("نوع المأمورية", max_length=10, choices=KINDS, blank=True)
+    mission_date = models.DateField("التاريخ", null=True, blank=True)
+    time_from = models.TimeField("من الساعة", null=True, blank=True)
+    time_to = models.TimeField("إلى الساعة", null=True, blank=True)
+    approval = models.CharField("الموافقة", max_length=10, choices=APPROVALS, blank=True, default="",
+                                db_index=True)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+", verbose_name="وافق/رفض")
+    decision_note = models.CharField("ملاحظة الرد", max_length=200, blank=True)
 
     class Meta:
+        permissions = [("approve_mission", "الموافقة على طلبات المأموريات")]
         verbose_name = "مأمورية"
         verbose_name_plural = "المأموريات"
         ordering = ["-started_at", "-id"]
@@ -1616,6 +1629,9 @@ class EmployeeProfile(models.Model):
                                 related_name="team", verbose_name="المدير المباشر",
                                 help_text="بيوافق على إجازاته وأذوناته (ومدير الحسابات كمان يقدر)")
     monthly_salary = models.DecimalField("المرتب الشهري", max_digits=12, decimal_places=2, default=0)
+    workplace = models.ForeignKey("Workplace", on_delete=models.SET_NULL, null=True, blank=True,
+                                  verbose_name="مكان البصمة",
+                                  help_text="المكان اللي الموظف لازم يبصم منه (المكتب أو المحل). فاضي = أي مكان شغل")
     shift_start = models.TimeField("ميعاد الحضور", default="10:00")
     shift_end = models.TimeField("ميعاد الانصراف", default="18:00")
     grace_minutes = models.PositiveIntegerField("سماح التأخير (دقيقة)", default=15)

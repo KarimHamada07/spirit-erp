@@ -80,6 +80,7 @@ def pos(request):
         **admin.site.each_context(request),
         "title": "بيع سريع",
         "variants": data,
+        "last_invoice": SaleInvoice.objects.filter(created_by=request.user).order_by("-id").first(),
         "customers": Customer.objects.select_related("seller").order_by("name"),
         "sellers": Seller.objects.filter(is_active=True).order_by("name"),
         "my_seller": getattr(getattr(request.user, "seller_profile", None), "pk", None),

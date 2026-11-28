@@ -36,6 +36,8 @@
   <form method="post" action="{% url 'stock_count_action' count.pk %}" data-confirm="هتلغي الجرد ده؟">{% csrf_token %}
     <button name="action" value="cancel" class="btn btn-outline-secondary">إلغاء الجرد</button></form>
   {% endif %}
+  {% if can_delete %}<form method="post" action="{% url 'stock_count_action' count.pk %}" data-confirm="هيتمسح الجرد ده وكل اللي اتعد فيه. متأكد؟" data-confirm-title="حذف الجرد">{% csrf_token %}
+    <button name="action" value="delete" class="btn btn-outline-danger" data-tip="يمسح الجرد ده خالص (لمدير الحسابات، والجرد اللي اتطبق مش بيتمسح)"><i class="fas fa-trash"></i> حذف الجرد</button></form>{% endif %}
 </div>
 {{ variants|json_script:"sc-data" }}
 <script>

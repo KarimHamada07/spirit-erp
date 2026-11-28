@@ -1,0 +1,29 @@
+{% extends "admin/change_form.html" %}
+{% block extrajs %}{{ block.super }}
+<script>
+// "ضيف من مكاني الحالي": بياخد اللوكيشن من الموبايل ويحطه في خط العرض والطول
+(function () {
+  function add() {
+    var lat = document.getElementById("id_latitude"), lng = document.getElementById("id_longitude");
+    if (!lat || !lng || document.getElementById("geo-here")) return;
+    var b = document.createElement("button");
+    b.type = "button"; b.id = "geo-here"; b.className = "btn btn-danger mb-2";
+    b.setAttribute("data-tip", "افتح الصفحة دي وانت واقف في المكان (المحل أو المكتب) ودوس هنا");
+    b.innerHTML = '<i class="fas fa-location-crosshairs"></i> ضيف من مكاني الحالي';
+    var msg = document.createElement("div"); msg.className = "text-muted mb-2"; msg.style.fontSize = "13px";
+    var host = lat.closest(".form-group") || lat.parentNode;
+    host.parentNode.insertBefore(b, host); host.parentNode.insertBefore(msg, host);
+    b.addEventListener("click", function () {
+      if (!navigator.geolocation) { msg.textContent = "الجهاز ده مش بيدعم تحديد المكان"; return; }
+      msg.textContent = "بيحدد مكانك... (اسمح للموقع باستخدام اللوكيشن)";
+      navigator.geolocation.getCurrentPosition(function (p) {
+        lat.value = p.coords.latitude.toFixed(6); lng.value = p.coords.longitude.toFixed(6);
+        msg.textContent = "تمام ✓ اتحدد المكان (الدقة ±" + Math.round(p.coords.accuracy) + " متر). دوس احفظ.";
+      }, function () { msg.textContent = "مقدرتش أحدد المكان. شغّل الـ GPS واسمح للموقع باللوكيشن وجرّب تاني."; },
+      {enableHighAccuracy: true, timeout: 20000, maximumAge: 0});
+    });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", add); else add();
+})();
+</script>
+{% endblock %}

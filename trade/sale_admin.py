@@ -50,6 +50,20 @@ def invoice_profit(inv):
     return gross - inv.discount
 
 
+def item_rows_data(cost=False):
+    """الأصناف للـ JS بتاع البنود: {كود: {name, category, variants: [{size, color, qty, price, wprice}]}}.
+    cost=True: السعر = التكلفة (لمرتجع المورد)."""
+    data = {}
+    for v in (Variant.objects.filter(model__is_active=True).select_related("model")
+              .order_by("model__code", "size", "color")):
+        m = data.setdefault(v.model.code, {"name": v.model.name, "category": v.model.get_category_display(),
+                                           "variants": []})
+        m["variants"].append({"size": v.size, "color": v.color, "qty": v.quantity,
+                              "price": float(v.cost_basis if cost else v.sale_price),
+                              "wprice": None if cost or not v.wholesale_price else float(v.wholesale_price)})
+    return data
+
+
 def _no_icons(formfield):
     """يشيل أيقونات الإضافة/التعديل/الحذف/العرض جنب الاختيار"""
     w = getattr(formfield, "widget", None) if formfield else None
@@ -64,11 +78,13 @@ def _ro(placeholder=""):
 
 
 class SaleItemForm(forms.ModelForm):
+    PRICE = "unit_price"            # اسم خانة السعر في الموديل (المرتجعات بتستخدم نفس الفورم بخانة تانية)
     model_code = forms.ChoiceField(label="كود الصنف", required=True)
     item_name = _ro()
     color = forms.CharField(label="اللون", required=False, widget=forms.Select(attrs={"class": "si-color"}))
     size = forms.CharField(label="المقاس", required=False, widget=forms.Select(attrs={"class": "si-size"}))
     category = _ro()
+    line_total = _ro()            # بيظهر في المرتجعات بس (لو اتكتب في fields بتاعة الـ inline)
 
     class Meta:
         model = SaleItem
@@ -79,13 +95,15 @@ class SaleItemForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields["item_name"].label = "اسم الصنف"
         self.fields["category"].label = "التصنيف"
+        self.fields["line_total"].label = "الإجمالي"
         codes = ClothingModel.objects.filter(is_active=True).order_by("code").values_list("code", "name")
         self.fields["model_code"].choices = [("", "— اختار الكود —")] + [(c, f"{c} — {n}") for c, n in codes]
         self.fields["model_code"].widget.attrs["class"] = "si-code"
         self.fields["quantity"].widget.attrs.update({"class": "si-qty", "min": "1"})
-        self.fields["unit_price"].required = False
-        self.fields["unit_price"].widget.attrs.update({"class": "si-price", "step": "0.01"})
-        v = self.instance.variant if self.instance.pk and self.instance.variant_id else None
+        if self.PRICE in self.fields:
+            self.fields[self.PRICE].required = False
+            self.fields[self.PRICE].widget.attrs.update({"class": "si-price", "step": "0.01"})
+        v = self.current_variant()
         if v:
             m = v.model
             if m.code not in dict(self.fields["model_code"].choices):
@@ -95,6 +113,9 @@ class SaleItemForm(forms.ModelForm):
             # القيمة الحالية لازم تبقى في القايمة عشان تظهر مختارة قبل ما الـ JS يشتغل
             self.fields["color"].widget.choices = [(v.color, v.color or "—")]
             self.fields["size"].widget.choices = [(v.size, v.size)]
+
+    def current_variant(self):
+        return self.instance.variant if self.instance.pk and self.instance.variant_id else None
 
     def clean(self):
         data = super().clean()
@@ -107,8 +128,12 @@ class SaleItemForm(forms.ModelForm):
         variants = list(qs.select_related("model")[:2])
         if len(variants) != 1:
             raise ValidationError("اختار اللون والمقاس للصنف ده")
-        self.instance.variant = variants[0]
+        self.picked_variant = variants[0]
+        self.set_variant(variants[0])
         return data
+
+    def set_variant(self, v):
+        self.instance.variant = v
 
 
 class SaleItemFormSet(BaseInlineFormSet):
@@ -345,14 +370,7 @@ def make_admin(confirm_action):
             return fields
 
         def render_change_form(self, request, context, *args, **kwargs):
-            data = {}
-            for v in (Variant.objects.filter(model__is_active=True).select_related("model")
-                      .order_by("model__code", "size", "color")):
-                m = data.setdefault(v.model.code, {"name": v.model.name, "category": v.model.get_category_display(),
-                                                   "variants": []})
-                m["variants"].append({"size": v.size, "color": v.color, "qty": v.quantity,
-                                      "price": float(v.sale_price),
-                                      "wprice": float(v.wholesale_price) if v.wholesale_price else None})
+            data = item_rows_data()
             sellers = {c.pk: [c.seller_id, c.seller.name] for c in
                        Customer.objects.filter(seller__isnull=False).select_related("seller")}
             boxes = {b.pk: b.method for b in CashBox.objects.filter(is_active=True)}

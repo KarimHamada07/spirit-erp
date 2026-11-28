@@ -140,8 +140,29 @@ class MissionTests(TestCase):
     def test_mission_flow(self):
         emp, c = login("driver")
         geo = {"lat": "30.0444", "lng": "31.2357", "accuracy": "15"}
-        c.post(reverse("mission_start"), {"purpose": "تحصيل من محل النجمة", **geo})
+        today = timezone.localdate().isoformat()
+        # الطلب: التاريخ، النوع، المكان، من/إلى الساعة
+        c.post(reverse("mission_request"), {"date": today, "kind": "external", "place": "محل النجمة",
+                                            "from": "11:00", "to": "10:00", "purpose": "تحصيل"})
+        self.assertFalse(Mission.objects.exists())                        # "إلى" قبل "من"
+        c.post(reverse("mission_request"), {"date": today, "kind": "external", "place": "محل النجمة",
+                                            "from": "10:00", "to": "12:00", "purpose": "تحصيل من محل النجمة"})
         m = Mission.objects.get()
+        self.assertEqual((m.status, m.approval, m.get_kind_display()), ("planned", "pending", "خارجية"))
+        # قبل الموافقة مينفعش يبدأ
+        c.post(reverse("mission_start"), {"mission": m.pk, **geo})
+        m.refresh_from_db()
+        self.assertEqual(m.status, "planned")
+        self.assertEqual(c.get(reverse("mission_approvals")).status_code, 403)
+        mgr, mc = login("m2", ROLE_ACCOUNTS_MANAGER)
+        self.assertContains(mc.get(reverse("mission_approvals")), "محل النجمة")
+        from trade.pending import pending_items
+        self.assertEqual([i["count"] for i in pending_items(mgr) if i["key"] == "mission_approvals"], [1])
+        mc.post(reverse("mission_approvals"), {"mission": m.pk, "decision": "approve"})
+        m.refresh_from_db()
+        self.assertEqual((m.approval, m.decided_by), ("approved", mgr))
+        c.post(reverse("mission_start"), {"mission": m.pk, **geo})
+        m.refresh_from_db()
         self.assertEqual((m.status, m.points.count()), ("open", 1))
         c.post(reverse("mission_point", args=[m.pk]), {"kind": "arrive", "note": "محل النجمة", **geo, "lat": "30.05"})
         c.post(reverse("mission_point", args=[m.pk]), {"kind": "end", **geo})
@@ -149,12 +170,20 @@ class MissionTests(TestCase):
         self.assertEqual((m.status, m.points.count()), ("done", 3))
         self.assertIn("google.com/maps/dir/", m.route_url)
         self.assertTrue(ActivityLog.objects.filter(text__contains="خلّص مأمورية").exists())
-        # من غير لوكيشن مش بيبدأ
-        c.post(reverse("mission_start"), {"purpose": "x"})
-        self.assertEqual(Mission.objects.count(), 1)
         self.assertEqual(c.get(reverse("missions_report")).status_code, 403)
-        _mgr, mc = login("m2", ROLE_ACCOUNTS_MANAGER)
         self.assertContains(mc.get(reverse("missions_report")), "تحصيل من محل النجمة")
+
+    def test_employee_workplace_is_used_for_punch_distance(self):
+        from trade.attendance import nearest_workplace
+        from trade.models import Workplace
+        office = Workplace.objects.create(name="المكتب", latitude=D("30.000000"), longitude=D("31.000000"))
+        shop = Workplace.objects.create(name="المحل", latitude=D("30.100000"), longitude=D("31.100000"))
+        emp, _c = login("karim")
+        self.assertEqual(nearest_workplace(D("30.1"), D("31.1"), emp)[0], shop)       # من غير مكان محدد: الأقرب
+        EmployeeProfile.objects.create(user=emp, workplace=office)
+        w, dist = nearest_workplace(D("30.1"), D("31.1"), emp)
+        self.assertEqual(w, office)                                                  # مكانه هو بس
+        self.assertGreater(dist, 1000)
 
 
 class StockAndReorderTests(TestCase):

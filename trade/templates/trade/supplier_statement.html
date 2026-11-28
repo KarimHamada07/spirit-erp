@@ -23,24 +23,28 @@
 </div><div class="card-footer text-muted" style="font-size:13px">سيب التواريخ فاضية = كل الحركات.</div></form>
 
 {% if st %}
-{% with t=st.totals %}
-<div class="row">
-  <div class="col-md-4 col-6"><div class="st-kpi"><div class="l">{{ st.debit_label }}</div><div class="v num">{{ t.debit|floatformat:2|intcomma }}</div></div></div>
-  <div class="col-md-4 col-6"><div class="st-kpi"><div class="l">{{ st.credit_label }}</div><div class="v num">{{ t.credit|floatformat:2|intcomma }}</div></div></div>
-  <div class="col-md-4"><div class="st-kpi dark"><div class="l">{% if t.balance > 0 %}ليه عندنا{% elif t.balance < 0 %}لينا عنده (دفعة مقدمة){% else %}خالص{% endif %}</div>
-    <div class="v num">{{ t.balance|floatformat:2|intcomma }}</div></div></div>
+<div class="card"><div class="card-body">
+  <h3 class="text-center mb-3" style="font-weight:800">كشف حساب</h3>
+  <div>الاسم: <b>{{ st.name }}</b></div>
+  <div>رقم الموبايل: <b dir="ltr">{{ st.phone|default:"—" }}</b></div>
+  <div>عن الفترة من <b>{% if d1 %}{{ d1|date:"d/m/Y" }}{% else %}أول حركة{% endif %}</b> إلى <b>{% if d2 %}{{ d2|date:"d/m/Y" }}{% else %}{{ st.totals.as_of|date:"d/m/Y" }}{% endif %}</b></div>
 </div>
-{% endwith %}
-<div class="card"><div class="card-header"><h3 class="card-title">{{ st.title }}{% if st.phone %} <small class="text-muted" dir="ltr">{{ st.phone }}</small>{% endif %}</h3></div>
   <div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0">
-    <thead><tr><th>التاريخ</th><th>البيان</th><th>المرجع</th><th>{{ st.debit_label }}</th><th>{{ st.credit_label }}</th><th>الرصيد</th></tr></thead>
-    <tbody>{% for e in st.entries %}<tr>
-      <td>{{ e.date|date:"d/m/Y" }}</td><td>{{ e.kind }}</td><td>{{ e.ref|default:"" }}</td>
-      <td class="num">{% if e.debit %}{{ e.debit|floatformat:2|intcomma }}{% else %}—{% endif %}</td>
-      <td class="num">{% if e.credit %}{{ e.credit|floatformat:2|intcomma }}{% else %}—{% endif %}</td>
-      <td class="num"><b>{{ e.balance|floatformat:2|intcomma }}</b></td></tr>
+    <thead><tr><th>التاريخ</th><th>رقم الفاتورة</th><th>صافي الفاتورة</th><th>المرتجعات</th><th>الدفعات</th><th>الرصيد</th></tr></thead>
+    <tbody>{% for r in table %}<tr>
+      <td>{{ r.date|date:"d/m/Y" }}</td><td>{{ r.no }}</td>
+      <td class="num">{% if r.invoice is not None %}{{ r.invoice|floatformat:2|intcomma }}{% else %}—{% endif %}</td>
+      <td class="num">{% if r.returns is not None %}{{ r.returns|floatformat:2|intcomma }}{% else %}—{% endif %}</td>
+      <td class="num">{% if r.payments is not None %}{{ r.payments|floatformat:2|intcomma }}{% else %}—{% endif %}</td>
+      <td class="num"><b>{{ r.balance|floatformat:2|intcomma }}</b></td></tr>
     {% empty %}<tr><td colspan="6" class="text-muted p-3">مفيش حركات في الفترة دي.</td></tr>{% endfor %}</tbody>
   </table></div></div>
-  <div class="card-footer text-muted" style="font-size:13px">{{ st.balance_label }}</div></div>
+  <div class="card-body"><table class="table table-sm mb-0" style="max-width:360px">
+    <tr><td>إجمالي الفواتير</td><td class="num">{{ tt.invoices|floatformat:2|intcomma }}</td></tr>
+    <tr><td>إجمالي المرتجعات</td><td class="num">{{ tt.returns|floatformat:2|intcomma }}</td></tr>
+    <tr><td>إجمالي الدفعات</td><td class="num">{{ tt.payments|floatformat:2|intcomma }}</td></tr>
+    <tr style="background:var(--erp-soft,#f4f4f5)"><td><b>{{ st.due_label }}</b></td><td class="num"><b>{{ tt.due|floatformat:2|intcomma }}</b></td></tr>
+  </table><div class="text-muted mt-2" style="font-size:13px">موجب = ليه عندنا، سالب = لينا عنده (دفعة مقدمة).</div></div>
+</div>
 {% endif %}
 {% endblock %}

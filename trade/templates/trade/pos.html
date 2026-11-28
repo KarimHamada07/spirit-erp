@@ -82,6 +82,8 @@
   }
 </style>
 
+{% if last_invoice %}<div class="text-left mb-2"><a href="{% url 'sale_print' last_invoice.pk %}" target="_blank" class="btn btn-outline-danger btn-sm"
+   data-tip="اطبع آخر فاتورة عملتها (#{{ last_invoice.pk }})"><i class="fas fa-print"></i> طباعة آخر فاتورة #{{ last_invoice.pk }}</a></div>{% endif %}
 {% if can_return %}
 <div class="pos-mode" role="tablist">
   <button type="button" class="on" data-mode="sale" data-tip="فاتورة بيع جديدة"><i class="fas fa-cash-register"></i> بيع</button>

@@ -27,7 +27,7 @@ MENU = [
         ("ملصقات الباركود", "barcode_labels", "fas fa-tags", "trade.view_clothingmodel"),
     ]),
     ("البيع", [
-        ("نقطة البيع", "pos", "fas fa-cash-register", "trade.add_saleinvoice"),
+        ("بيع سريع", "pos", "fas fa-cash-register", "trade.add_saleinvoice"),
         ("فواتير البيع", "admin:trade.saleinvoice", "fas fa-file-invoice-dollar", "trade.view_saleinvoice"),
         ("فواتير مستنية موافقة", "sale_approvals", "fas fa-stamp", "trade.approve_saleinvoice"),
         ("الأونلاين", "online_list", "fas fa-truck-fast", "trade.view_onlineorder"),
@@ -84,6 +84,7 @@ MENU = [
         ("الموظفين والمرتبات", "employees", "fas fa-people-group", "trade.view_employeetxn"),
         ("الحضور والانصراف", "attendance_report", "fas fa-user-clock", "trade.view_attendance"),
         ("المأموريات", "missions_report", "fas fa-route", "trade.view_mission"),
+        ("موافقات المأموريات", "mission_approvals", "fas fa-calendar-check", "trade.approve_mission"),
     ]),
 ]
 

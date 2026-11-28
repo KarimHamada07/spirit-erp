@@ -353,3 +353,92 @@ class InvoiceExtrasTests(SaleAdminFormTests):
         page = self.boss.get(reverse("admin:trade_salereturn_add")).content.decode()
         raw = page.split('id="discount-notes" type="application/json">')[1].split("</script>")[0]
         self.assertIn("عليها خصم 100.00", json.loads(raw)[str(inv.pk)])
+
+
+class ReturnAdminTests(SalesBase):
+    def setUp(self):
+        super().setUp()
+        from trade.models import Supplier
+        self.sup = Supplier.objects.create(name="مورد", phone="01000000009")
+
+    def formset(self, prefix="items", **row):
+        data = {f"{prefix}-TOTAL_FORMS": "1", f"{prefix}-INITIAL_FORMS": "0", f"{prefix}-MIN_NUM_FORMS": "0",
+                f"{prefix}-MAX_NUM_FORMS": "1000"}
+        data.update({f"{prefix}-0-{k}": v for k, v in row.items()})
+        return data
+
+    def test_purchase_return_rows_and_print(self):
+        from trade.models import PurchaseReturn
+        url = reverse("admin:trade_purchasereturn_add")
+        base = {"supplier": self.sup.pk, "date": timezone.localdate().isoformat(), "reason": "عيب"}
+        r = self.boss.post(url, {**base, **self.formset(model_code="H-1", color="أسود", size="L", quantity="60")})
+        self.assertContains(r, "الرصيد 50 بس")
+        r = self.boss.post(url, {**base, **self.formset(model_code="H-1", color="أسود", size="L", quantity="2", unit_cost="")})
+        self.assertEqual(r.status_code, 302, r.content[:400])
+        ret = PurchaseReturn.objects.get()
+        self.assertEqual(ret.items.get().unit_cost, D("200"))          # افتراضي = متوسط التكلفة
+        page = self.boss.get(reverse("admin:trade_purchasereturn_change", args=[ret.pk])).content.decode()
+        self.assertIn(reverse("purchase_return_print", args=[ret.pk]), page)
+        pr = self.boss.get(reverse("purchase_return_print", args=[ret.pk]))
+        for text in ("مرتجع مورد", "H-1", "هودي", "400.00"):
+            self.assertContains(pr, text)
+
+    def test_sale_return_by_code_with_invoice_price(self):
+        from trade.models import SaleReturn
+        self.sell(self.boss, 2, [{"box": self.box.pk, "amount": 800}], price=450, discount=100)
+        inv = SaleInvoice.objects.get()
+        url = reverse("admin:trade_salereturn_add")
+        base = {"customer": self.cust.pk, "invoice": inv.pk, "date": timezone.localdate().isoformat(),
+                "reason": "مقاس", "refund_mode": "box", "refund_box": self.box.pk, "delivery": "customer",
+                "notes": "", "discount": "0"}
+        page = self.boss.get(url).content.decode()
+        self.assertIn("اسم العميل", page)
+        r = self.boss.post(url, {**base, **self.formset(model_code="H-1", color="أسود", size="L", quantity="3")})
+        self.assertContains(r, "ينفع يرجع من الصنف ده 2 بس")
+        r = self.boss.post(url, {**base, **self.formset(model_code="H-1", color="أسود", size="L", quantity="1")})
+        self.assertEqual(r.status_code, 302, r.content[:400])
+        ret = SaleReturn.objects.get()
+        self.assertEqual(ret.items.get().sale_item.invoice_id, inv.pk)
+        self.assertEqual(ret.total, D("400"))                       # 450 بعد نصيبه من الخصم = 400
+        page = self.boss.get(reverse("admin:trade_salereturn_change", args=[ret.pk])).content.decode()
+        self.assertIn(reverse("return_print", args=[str(ret.pk)]), page)
+
+
+class StatementLayoutTests(SalesBase):
+    def test_columns_totals_and_customer_boxes(self):
+        from trade.statements import customer_statement, statement_table
+        self.sell(self.boss, 2, [{"box": "account", "amount": 1000}])
+        body = {"customer": self.cust.pk, "variants": [{"variant": self.v.pk, "qty": 1}], "reason": "مقاس",
+                "refunds": [{"box": "account", "amount": 500}]}
+        self.sales.post(reverse("pos_return"), json.dumps(body), content_type="application/json")
+        from trade.models import Payment
+        Payment.objects.create(customer=self.cust, amount=D("200"), box=self.box)
+        rows, t = statement_table(customer_statement(Customer.objects.get(pk=self.cust.pk)))
+        self.assertEqual((t["invoices"], t["returns"], t["payments"], t["due"]), (D("1000"), D("500"), D("200"), D("300")))
+        self.assertTrue(rows[0]["no"].startswith("#"))
+        page = self.boss.get(reverse("customer_detail", args=[self.cust.pk])).content.decode()
+        for text in ("إجمالي الفواتير", "إجمالي المرتجعات", "إجمالي الدفعات", "إجمالي الربح من العميل"):
+            self.assertIn(text, page)
+        self.assertNotIn("إجمالي الربح من العميل", self.sales.get(reverse("customer_detail", args=[self.cust.pk])).content.decode())
+        pdf = self.boss.get(reverse("customer_statement_pdf", args=[self.cust.pk]))
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+        x = self.boss.get(reverse("customer_statement", args=[self.cust.pk, "xlsx"]))
+        self.assertEqual(x.status_code, 200)
+
+
+class SmallUiTests(SalesBase):
+    def test_stock_count_delete_code_in_thermal_and_print_last(self):
+        from trade.models import StockCount
+        c = StockCount.objects.create(name="جرد تجربة")
+        url = reverse("stock_count_action", args=[c.pk])
+        self.assertContains(self.boss.get(reverse("stock_count_detail", args=[c.pk])), "حذف الجرد")
+        self.sales.post(url, {"action": "delete"})
+        self.assertTrue(StockCount.objects.filter(pk=c.pk).exists())           # من غير صلاحية
+        self.boss.post(url, {"action": "delete"})
+        self.assertFalse(StockCount.objects.filter(pk=c.pk).exists())
+        r = self.sell(self.sales, 1, [{"box": self.box.pk, "amount": 500}])
+        page = self.sales.get(reverse("pos")).content.decode()
+        self.assertIn("طباعة آخر فاتورة #" + str(r.json()["id"]), page)
+        self.assertIn("بيع سريع", page)
+        html = self.sales.get(r.json()["print_url"]).content.decode()
+        self.assertNotIn("body.print-pos .sheet .c-code", html)               # الكود بيظهر في الحراري

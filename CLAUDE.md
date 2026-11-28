@@ -86,6 +86,11 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
   `approve_leaverequest`؛ `employee_views.leave_approver_qs`). اعتماد المرتبات `add_employeetxn` (مدير الحسابات/الأدمن).
   `EmployeeProfile.start_date`: اللي قبله مش غياب.
 - المأموريات: `mission_views.py` (بداية/وصول/نهاية باللوكيشن، وخط السير على خريطة جوجل).
+- المرتجعات في لوحة الإدارة: `return_admin.py` (بنود بكود الصنف زي فاتورة البيع وبـ `static/trade/js/item_rows.js`؛ مرتجع المورد
+  بسعر التكلفة، ومرتجع العميل: تختار العميل ← فواتيره، والسعر من الفاتورة بعد نصيبه من الخصم). طباعة مرتجع المورد
+  `supplier_views.purchase_return_print`. الكشوف بالأعمدة `statements.statement_table` (PDF/Excel/الشاشة).
+- المأموريات: طلب (تاريخ/نوع/مكان/من-إلى) ← موافقة `approve_mission` (`mission_approvals`) ← بداية وتتبع. مكان بصمة الموظف
+  `EmployeeProfile.workplace` (لو متحدد البصمة بتتقاس عليه بس)، وأماكن الشغل بتتضاف "من مكاني الحالي".
 - إذن الصرف: `dispatch_views.py` (فواتير البيع المؤكدة في يوم ← ورقة للمخزن بالأصناف من غير أسعار؛ مش بيحرّك المخزون).
   مرتجع العميل في لوحة الإدارة بينبّه لو فاتورة البيع عليها خصم (`admin.invoice_discount_note`).
 - الجرد واقتراحات الطلب: `stock_count_views.py` (`StockCount.apply` بصلاحية `apply_stockcount`).

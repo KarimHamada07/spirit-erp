@@ -8,7 +8,7 @@
 </head>
 <body>
   {% if wholesale %}{% include "trade/_print_bar.html" with default_size="a4" print_kind="wholesale" %}{% else %}{% include "trade/_print_bar.html" with default_size="pos" print_kind="retail" %}{% endif %}
-  <div class="actions no-print"><a href="{% url 'pos' %}">نقطة البيع</a></div>
+  <div class="actions no-print"><a href="{% url 'pos' %}">بيع سريع</a></div>
   <div class="sheet">
     <div class="brand">
       <img src="{% static 'trade/img/invoice_logo.png' %}" alt="" onerror="this.style.display='none'">

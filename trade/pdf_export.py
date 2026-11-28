@@ -155,36 +155,31 @@ def invoice_pdf(invoice, ctx):
 
 
 def statement_pdf(st):
-    """كشف حساب (عميل أو مورد) من trade.statements"""
+    """كشف حساب (عميل أو مورد): "كشف حساب" في النص، وتحته على اليمين الاسم والموبايل والفترة،
+    وجدول (التاريخ، رقم الفاتورة، صافي الفاتورة، المرتجعات، الدفعات، الرصيد)، وتحته الإجماليات على اليمين."""
+    from .statements import statement_table
     t = st["totals"]
-    story = _header(st["title"])
-    period = "كل الحركات"
-    if t["d1"] or t["d2"]:
-        period = f"{t['d1'] or 'البداية'} → {t['d2'] or t['as_of']}"
-    info = [["الهاتف", st["phone"] or "-"], ["الفترة", period], ["تاريخ الكشف", str(t["as_of"])]]
-    story.append(_table([["البيان", "القيمة"]] + info, [60 * mm, 60 * mm]))
-    story.append(Spacer(1, 6 * mm))
-    data = [["التاريخ", "النوع", "المرجع", st["debit_label"], st["credit_label"], "الرصيد"]]
-    for e in st["entries"]:
-        data.append([str(e["date"]), e["kind"], e["ref"],
-                     _money(e["debit"]) if e["debit"] else "-",
-                     _money(e["credit"]) if e["credit"] else "-",
-                     _money(e["balance"])])
+    rows, tt = statement_table(st)
+    story = _header("كشف حساب")
+    d1 = t["d1"].strftime("%d/%m/%Y") if t["d1"] else "أول حركة"
+    d2 = (t["d2"] or t["as_of"]).strftime("%d/%m/%Y")
+    for line in (f"الاسم: {st['name']}", f"رقم الموبايل: {st['phone'] or '-'}", f"عن الفترة من {d1} إلى {d2}"):
+        story.append(_p(line))
+    story.append(Spacer(1, 5 * mm))
+
+    def m(v):
+        return _money(v) if v is not None else "-"
+    data = [["التاريخ", "رقم الفاتورة", "صافي الفاتورة", "المرتجعات", "الدفعات", "الرصيد"]]
+    for r in rows:
+        data.append([r["date"].strftime("%d/%m/%Y") if r["date"] else "-", r["no"], m(r["invoice"]),
+                     m(r["returns"]), m(r["payments"]), _money(r["balance"])])
     if len(data) == 1:
         data.append(["-", "مفيش حركات في الفترة دي", "", "", "", ""])
-    story.append(_table(data, [27 * mm, 31 * mm, 36 * mm, 27 * mm, 27 * mm, 28 * mm]))
+    story.append(_table(data, [27 * mm, 38 * mm, 31 * mm, 26 * mm, 26 * mm, 30 * mm]))
     story.append(Spacer(1, 6 * mm))
-    if st.get("summary"):
-        summary = [[label, _money(v)] for label, v in st["summary"]] + [[st["balance_label"], _money(t["balance"])]]
-    else:
-        summary = [
-            [st["debit_label"], _money(t["debit"])],
-            [st["credit_label"], _money(t["credit"])],
-            [st["balance_label"], _money(t["balance"])],
-        ]
-    if t["previous"]:
-        summary.insert(0, ["رصيد سابق", _money(t["previous"])])
-    tbl = Table([[_p(b), _p(a)] for a, b in summary], colWidths=[40 * mm, 60 * mm], hAlign="RIGHT")
+    summary = [["إجمالي الفواتير", _money(tt["invoices"])], ["إجمالي المرتجعات", _money(tt["returns"])],
+               ["إجمالي الدفعات", _money(tt["payments"])], [st.get("due_label", "الرصيد"), _money(tt["due"])]]
+    tbl = Table([[_p(b), _p(a)] for a, b in summary], colWidths=[40 * mm, 50 * mm], hAlign="RIGHT")
     tbl.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.5, GREY),
                              ("BACKGROUND", (0, len(summary) - 1), (-1, len(summary) - 1),
                               colors.HexColor("#f4f4f5"))]))

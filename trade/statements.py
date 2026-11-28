@@ -52,31 +52,34 @@ def customer_statement(customer, d1=None, d2=None):
     rows = []
     if customer.opening_balance:
         rows.append((customer.opening_date or timezone.localdate(), -1, 0, {
-            "kind": "رصيد افتتاحي", "ref": "", "cat": "opening",
+            "kind": "رصيد افتتاحي", "ref": "", "cat": "opening", "no": "رصيد افتتاحي",
             "debit": customer.opening_balance, "credit": ZERO}))
     invoices = list(SaleInvoice.objects.filter(customer=customer, is_confirmed=True).prefetch_related("items"))
     for inv in invoices:
         total = inv.total
         disc = f" — بعد خصم {inv.discount:,.2f}" if inv.discount else ""
-        rows.append((inv.date, 0, inv.pk, {"kind": f"فاتورة {inv.get_channel_display()}",
+        rows.append((inv.date, 0, inv.pk, {"kind": f"فاتورة {inv.get_channel_display()}", "no": f"#{inv.pk}",
                                            "ref": f"فاتورة #{inv.pk}{disc}", "cat": "invoice",
                                            "debit": total, "credit": ZERO}))
     # الفلوس اللي اتدفعت مع فواتير الكاش (من الخزن)
     cash_ids = [i.pk for i in invoices if i.payment_type == "cash"]
     for e in (CashEntry.objects.filter(invoice_id__in=cash_ids, kind="sale").select_related("box")):
-        rows.append((e.date, 0, e.invoice_id, {"kind": "دفعة مع الفاتورة", "ref": f"{e.box.name} — فاتورة #{e.invoice_id}",
+        rows.append((e.date, 0, e.invoice_id, {"kind": "دفعة مع الفاتورة", "no": f"دفعة (فاتورة #{e.invoice_id})",
+                                               "ref": f"{e.box.name} — فاتورة #{e.invoice_id}",
                                                "cat": "payment", "debit": ZERO, "credit": e.amount}))
     for ret in (SaleReturn.objects.filter(invoice__customer=customer, is_confirmed=True)
                 .select_related("invoice", "refund_box").prefetch_related("items")):
         amount = ret.total
         why = f" — {ret.reason}" if ret.reason else ""
-        rows.append((ret.date, 1, ret.pk, {"kind": "مرتجع", "ref": f"مرتجع #{ret.pk} (فاتورة #{ret.invoice_id}){why}",
+        rows.append((ret.date, 1, ret.pk, {"kind": "مرتجع", "no": f"مرتجع #{ret.pk} (فاتورة #{ret.invoice_id})",
+                                           "ref": f"مرتجع #{ret.pk} (فاتورة #{ret.invoice_id}){why}",
                                            "cat": "return", "debit": ZERO, "credit": amount}))
         cash = amount - ret.account_amount
         if cash > 0:
             boxes = "، ".join(p["name"] for p in ret.refund_plan if p.get("box") != "account") or \
                 (ret.refund_box.name if ret.refund_box_id else "خزنة")
-            rows.append((ret.date, 1, ret.pk, {"kind": "اترد نقدي", "ref": f"مرتجع #{ret.pk} — {boxes}",
+            rows.append((ret.date, 1, ret.pk, {"kind": "اترد نقدي", "no": f"اترد نقدي (مرتجع #{ret.pk})",
+                                               "ref": f"مرتجع #{ret.pk} — {boxes}",
                                                "cat": "refund", "debit": cash, "credit": ZERO}))
     for p in customer.payments.select_related("box"):
         how = p.box.name if p.box_id else p.get_method_display()
@@ -84,6 +87,7 @@ def customer_statement(customer, d1=None, d2=None):
         if p.notes:
             ref += f" — {p.notes}"
         rows.append((p.date, 2, p.pk, {"kind": "دفعة", "ref": ref, "cat": "payment",
+                                       "no": "دفعة" + (f" (فاتورة #{p.invoice_id})" if p.invoice_id else ""),
                                        "debit": ZERO, "credit": p.amount}))
     entries, totals = _finish(rows, d1, d2)
     sums = {k: ZERO for k in ("invoice", "return", "payment", "refund")}
@@ -96,7 +100,7 @@ def customer_statement(customer, d1=None, d2=None):
         summary.append(("اترد نقدي", sums["refund"]))
     return {"kind": "customer", "title": f"كشف حساب عميل: {customer.name}", "name": customer.name,
             "phone": " / ".join(customer.phones), "entries": entries, "totals": totals, "summary": summary,
-            "debit_label": "فواتير (عليه)", "credit_label": "دفعات ومرتجعات (ليه)",
+            "debit_label": "فواتير (عليه)", "credit_label": "دفعات ومرتجعات (ليه)", "due_label": "إجمالي المستحق",
             "balance_label": "الرصيد المستحق على العميل"}
 
 
@@ -105,48 +109,80 @@ def supplier_statement(supplier, d1=None, d2=None):
     if supplier.opening_balance:
         ob = supplier.opening_balance   # سالب = دفعنا مقدم قبل النظام (بيتحط في خانة السداد)
         rows.append((supplier.opening_date or timezone.localdate(), -1, 0, {
-            "kind": "رصيد افتتاحي", "ref": "", "debit": max(ob, ZERO), "credit": max(-ob, ZERO)}))
+            "kind": "رصيد افتتاحي", "ref": "", "cat": "opening", "no": "رصيد افتتاحي",
+            "debit": max(ob, ZERO), "credit": max(-ob, ZERO)}))
     for inv in (PurchaseInvoice.objects.filter(supplier=supplier, is_confirmed=True)
                 .prefetch_related("items")):
-        rows.append((inv.date, 0, inv.pk, {"kind": "فاتورة توريد", "ref": f"توريد #{inv.pk}",
+        rows.append((inv.date, 0, inv.pk, {"kind": "فاتورة توريد", "ref": f"توريد #{inv.pk}", "cat": "invoice",
+                                           "no": f"توريد #{inv.pk}",
                                            "debit": inv.total, "credit": ZERO}))
     for mp in (MaterialPurchase.objects.filter(supplier=supplier, is_confirmed=True)
                .prefetch_related("items")):
-        rows.append((mp.date, 0, 100000 + mp.pk, {"kind": "شراء خامات", "ref": f"خامات #{mp.pk}",
+        rows.append((mp.date, 0, 100000 + mp.pk, {"kind": "شراء خامات", "ref": f"خامات #{mp.pk}", "cat": "invoice",
+                                                  "no": f"خامات #{mp.pk}",
                                                   "debit": mp.total, "credit": ZERO}))
     for ret in (PurchaseReturn.objects.filter(supplier=supplier, is_confirmed=True)
                 .prefetch_related("items")):
-        rows.append((ret.date, 1, ret.pk, {"kind": "مرتجع للمورد", "ref": f"مرتجع #{ret.pk}",
+        rows.append((ret.date, 1, ret.pk, {"kind": "مرتجع للمورد", "ref": f"مرتجع #{ret.pk}", "cat": "return",
+                                           "no": f"مرتجع #{ret.pk}",
                                            "debit": ZERO, "credit": ret.total}))
     for p in SupplierPayment.objects.filter(supplier=supplier).select_related("box"):
         if p.kind == SupplierPayment.REFUND:
             rows.append((p.date, 2, p.pk, {"kind": "استرداد من المورد", "ref": f"استرداد #{p.pk} في {p.box}",
+                                           "cat": "refund", "no": f"استرداد #{p.pk}",
                                            "debit": p.amount, "credit": ZERO}))
         else:
             rows.append((p.date, 2, p.pk, {"kind": "سداد / تحت الحساب", "ref": f"سداد #{p.pk} من {p.box}",
+                                           "cat": "payment", "no": f"سداد #{p.pk}",
                                            "debit": ZERO, "credit": p.amount}))
     entries, totals = _finish(rows, d1, d2)
     bal = totals["balance"]
     return {"kind": "supplier", "title": f"كشف حساب مورد: {supplier.name}", "name": supplier.name,
             "phone": supplier.phone, "entries": entries, "totals": totals,
-            "debit_label": "مشتريات واسترداد", "credit_label": "سداد ومرتجعات",
+            "debit_label": "مشتريات واسترداد", "credit_label": "سداد ومرتجعات", "due_label": "إجمالي المديونية",
             "balance_label": ("الرصيد: ليه عندنا" if bal > 0 else "الرصيد: لينا عنده (دفعة مقدمة)" if bal < 0
                               else "الرصيد: خالص") + " — موجب = ليه، سالب = لينا"}
+
+
+def statement_table(st):
+    """الكشف بالأعمدة: التاريخ، رقم الفاتورة، صافي الفاتورة، المرتجعات، الدفعات، الرصيد + الإجماليات تحت"""
+    rows, t = [], {"invoices": ZERO, "returns": ZERO, "payments": ZERO}
+    for e in st["entries"]:
+        cat = e.get("cat")
+        r = {"date": e["date"], "no": e.get("no") or e["kind"], "invoice": None, "returns": None, "payments": None,
+             "balance": e["balance"]}
+        if cat in ("invoice", "opening"):
+            r["invoice"] = e["debit"] - e["credit"]
+            if cat == "invoice":
+                t["invoices"] += r["invoice"]
+        elif cat == "return":
+            r["returns"] = e["credit"]
+            t["returns"] += e["credit"]
+        elif cat == "payment":
+            r["payments"] = e["credit"]
+            t["payments"] += e["credit"]
+        elif cat == "refund":                      # فلوس رجعت (للعميل أو من المورد): بتقلل الدفعات
+            r["payments"] = -e["debit"]
+            t["payments"] -= e["debit"]
+        rows.append(r)
+    t["due"] = st["totals"]["balance"]
+    return rows, t
 
 
 def statement_sheets(st):
     """ورقة Excel للكشف"""
     t = st["totals"]
-    rows = [[e["date"], e["kind"], e["ref"], e["debit"], e["credit"], e["balance"]]
-            for e in st["entries"]]
-    rows += [[], ["", "الإجمالي", "", t["debit"], t["credit"], t["balance"]]]
+    table, tt = statement_table(st)
+    rows = [[r["date"], r["no"], r["invoice"] if r["invoice"] is not None else "",
+             r["returns"] if r["returns"] is not None else "", r["payments"] if r["payments"] is not None else "",
+             r["balance"]] for r in table]
     period = ""
     if t["d1"] or t["d2"]:
         period = f"{t['d1'] or 'البداية'} → {t['d2'] or t['as_of']}"
     info = [["الاسم", st["name"]], ["الموبايل", st["phone"] or ""], ["الفترة", period or "كل الحركات"],
             ["تاريخ الكشف", t["as_of"]]]
-    info += [[label, value] for label, value in st.get("summary", [])]
-    info.append([st["balance_label"], t["balance"]])
-    return [("كشف الحساب", ["التاريخ", "النوع", "المرجع", st["debit_label"], st["credit_label"],
+    info += [["إجمالي الفواتير", tt["invoices"]], ["إجمالي المرتجعات", tt["returns"]],
+             ["إجمالي الدفعات", tt["payments"]], [st.get("due_label", st["balance_label"]), tt["due"]]]
+    return [("كشف الحساب", ["التاريخ", "رقم الفاتورة", "صافي الفاتورة", "المرتجعات", "الدفعات",
                             "الرصيد"], rows),
             ("ملخص", ["البيان", "القيمة"], info)]

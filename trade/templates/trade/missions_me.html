@@ -37,14 +37,35 @@
   </form>
 </div>
 {% else %}
+{% for r in requests %}
 <div class="mcard">
-  <h3>مأمورية جديدة</h3>
+  <h3>{{ r.get_kind_display }}: {{ r.destination }}</h3>
+  <div>{{ r.mission_date|date:"d/m/Y" }} — من {{ r.time_from|time:"H:i" }} إلى {{ r.time_to|time:"H:i" }}{% if r.purpose %} · {{ r.purpose }}{% endif %}</div>
+  {% if r.approval == "approved" %}
+  <div class="text-success mb-1"><b>✓ اتوافق عليها</b>{% if r.decision_note %} — {{ r.decision_note }}{% endif %}</div>
   <form method="post" action="{% url 'mission_start' %}" data-geo>
-    {% csrf_token %}<input type="hidden" name="lat"><input type="hidden" name="lng"><input type="hidden" name="accuracy">
-    <input name="purpose" class="form-control" placeholder="رايح ليه؟ (تحصيل، تسليم بضاعة، شراء خامات...)" required maxlength="200">
-    <input name="destination" class="form-control" placeholder="رايح فين؟ (اختياري)" maxlength="200">
-    <select name="customer" class="form-control"><option value="">— عميل (اختياري) —</option>{% for c in customers %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}</select>
+    {% csrf_token %}<input type="hidden" name="mission" value="{{ r.pk }}"><input type="hidden" name="lat"><input type="hidden" name="lng"><input type="hidden" name="accuracy">
     <button class="big go" data-tip="يسجل بداية المأمورية بمكانك ووقتك"><i class="fas fa-car-side"></i> ابدأ المأمورية</button>
+  </form>
+  {% elif r.approval == "rejected" %}<div class="text-danger"><b>✗ اترفضت</b>{% if r.decision_note %} — {{ r.decision_note }}{% endif %}</div>
+  {% else %}<div class="text-warning"><b>⏳ مستنية موافقة مدير الحسابات</b></div>{% endif %}
+</div>
+{% endfor %}
+<div class="mcard">
+  <h3>طلب مأمورية</h3>
+  <form method="post" action="{% url 'mission_request' %}">
+    {% csrf_token %}
+    <label class="mb-0">التاريخ</label><input type="date" name="date" value="{{ today }}" min="{{ today }}" class="form-control" required>
+    <label class="mb-0">نوع المأمورية</label>
+    <select name="kind" class="form-control" required><option value="">— اختار —</option>{% for k, v in kinds %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+    <label class="mb-0">مكان المأمورية</label><input name="place" class="form-control" placeholder="رايح فين؟" required maxlength="200">
+    <div class="d-flex" style="gap:8px">
+      <div style="flex:1"><label class="mb-0">من الساعة</label><input type="time" name="from" class="form-control" required></div>
+      <div style="flex:1"><label class="mb-0">إلى الساعة</label><input type="time" name="to" class="form-control" required></div>
+    </div>
+    <input name="purpose" class="form-control" placeholder="الغرض (تحصيل، تسليم بضاعة، شراء خامات...)" maxlength="200">
+    <select name="customer" class="form-control"><option value="">— عميل (اختياري) —</option>{% for c in customers %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}</select>
+    <button class="big go" data-tip="بيتبعت لمدير الحسابات يوافق عليه، وبعدها تبدأ المأمورية من هنا"><i class="fas fa-paper-plane"></i> ابعت الطلب</button>
   </form>
 </div>
 {% endif %}

@@ -44,6 +44,11 @@ def pending_items(user):
     from .employee_views import leave_approver_qs
     add("leaves", "طلبات إجازة مستنية موافقتك", leave_approver_qs(user).count(),
         reverse("leaves"), "fas fa-umbrella-beach")
+    if user.has_perm("trade.approve_mission"):
+        from .models import Mission
+        add("mission_approvals", "طلبات مأموريات مستنية موافقتك",
+            Mission.objects.filter(approval="pending").exclude(user=user).count(),
+            reverse("mission_approvals"), "fas fa-calendar-check")
     if user.has_perm("trade.approve_custodyclearance"):
         add("custody_approvals", "طلبات تصفية عهدة مستنية موافقتك",
             CustodyClearance.objects.filter(status=CustodyClearance.PENDING).count(),

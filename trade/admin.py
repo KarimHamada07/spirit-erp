@@ -316,14 +316,15 @@ class SupplierPaymentAdmin(admin.ModelAdmin):
 
 
 # ================= المرتجعات (من لوحة الإدارة) =================
-class PurchaseReturnItemInline(admin.TabularInline):
+from . import return_admin as _ret  # noqa: E402
+
+
+class PurchaseReturnItemInline(_ret.PurchaseReturnItemInline, admin.TabularInline):
     model = PurchaseReturnItem
-    extra = 1
 
 
-class SaleReturnItemInline(admin.TabularInline):
+class SaleReturnItemInline(_ret.SaleReturnItemInline, admin.TabularInline):
     model = SaleReturnItem
-    extra = 1
 
 
 def _confirm_returns(modeladmin, request, queryset):
@@ -348,6 +349,18 @@ class PurchaseReturnAdmin(admin.ModelAdmin):
     inlines = [PurchaseReturnItemInline]
     actions = [_confirm_returns]
     readonly_fields = ("is_confirmed",)
+    change_form_template = "admin/trade/purchasereturn/change_form.html"
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        return _ret._no_icons(super().formfield_for_dbfield(db_field, request, **kwargs))
+
+    def render_change_form(self, request, context, *args, **kwargs):
+        from .sale_admin import item_rows_data
+        context["item_data"] = {"models": item_rows_data(cost=True)}
+        if context.get("original") and context["original"].pk:
+            from django.urls import reverse
+            context["print_url"] = reverse("purchase_return_print", args=[context["original"].pk])
+        return super().render_change_form(request, context, *args, **kwargs)
 
     def has_change_permission(self, request, obj=None):
         if obj is not None and obj.is_confirmed:
@@ -373,6 +386,15 @@ class SaleReturnAdmin(admin.ModelAdmin):
     actions = [_confirm_returns]
     readonly_fields = ("is_confirmed", "discount_note")
     change_form_template = "admin/trade/salereturn/change_form.html"
+    form = _ret.SaleReturnForm
+
+    def get_fields(self, request, obj=None):
+        fields = [f for f in super().get_fields(request, obj) if f != "customer"]
+        fields.insert(fields.index("invoice") if "invoice" in fields else 0, "customer")
+        return fields
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        return _ret._no_icons(super().formfield_for_dbfield(db_field, request, **kwargs))
 
     @admin.display(description="خصم فاتورة البيع")
     def discount_note(self, obj):
@@ -386,6 +408,11 @@ class SaleReturnAdmin(admin.ModelAdmin):
         for inv in SaleInvoice.objects.filter(is_confirmed=True, discount__gt=0).prefetch_related("items"):
             notes[inv.pk] = invoice_discount_note(inv)
         context["discount_notes"] = notes
+        context["item_data"] = _ret.sale_return_data()
+        if context.get("original") and context["original"].pk:
+            from django.urls import reverse
+            o = context["original"]
+            context["print_url"] = reverse("return_print", args=[o.group or str(o.pk)])
         return super().render_change_form(request, context, *args, **kwargs)
 
     def save_model(self, request, obj, form, change):
@@ -593,7 +620,12 @@ from .models import Attendance, Workplace  # noqa: E402
 
 @admin.register(Workplace)
 class WorkplaceAdmin(admin.ModelAdmin):
-    list_display = ("name", "latitude", "longitude", "radius_m", "is_active")
+    list_display = ("name", "latitude", "longitude", "radius_m", "is_active", "employees")
+    change_form_template = "admin/trade/workplace/change_form.html"
+
+    @admin.display(description="الموظفين اللي بيبصموا هنا")
+    def employees(self, obj):
+        return "، ".join(str(p) for p in obj.employeeprofile_set.select_related("user")) or "—"
 
 
 @admin.register(Attendance)
@@ -677,8 +709,10 @@ from .models import (EmployeeProfile, EmployeeTxn, LeaveRequest, Mission, Missio
 
 @admin.register(EmployeeProfile)
 class EmployeeProfileAdmin(admin.ModelAdmin):
-    list_display = ("__str__", "job_title", "manager", "monthly_salary", "shift_start", "shift_end", "is_active")
-    list_filter = ("is_active",)
+    list_display = ("__str__", "job_title", "workplace", "manager", "monthly_salary", "shift_start", "shift_end",
+                    "is_active")
+    list_editable = ("workplace",)
+    list_filter = ("is_active", "workplace")
     autocomplete_fields = ("user", "manager")
     search_fields = ("user__username", "user__first_name", "user__last_name", "job_title")
 
