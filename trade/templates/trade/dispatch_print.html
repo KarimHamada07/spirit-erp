@@ -1,4 +1,4 @@
-{% load static %}<!DOCTYPE html>
+{% load static barcode_tags %}<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
@@ -35,7 +35,7 @@
       <tbody>{% for r in n.rows %}<tr><td>{{ r.code }}</td><td>{{ r.name }}</td><td>{{ r.category|default:"—" }}</td><td>{{ r.color|default:"—" }}</td><td>{{ r.size }}</td><td><b>{{ r.qty }}</b></td></tr>{% endfor %}</tbody>
       <tfoot><tr><td colspan="5"><b>إجمالي القطع</b></td><td><b>{{ n.pieces }}</b></td></tr></tfoot>
     </table>
-    <div style="margin-top:14px;font-size:14px">☐ استلمت الأصناف دي كاملة{% if n.tr.received %} — ✓ {{ n.tr.received_by.get_full_name|default:n.tr.received_by.username }} {{ n.tr.received_at|date:"d/m/Y H:i" }}{% endif %}</div>
+    <div style="margin-top:14px;font-size:14px">☐ استلمت الأصناف دي كاملة{% if n.tr.received %} — ✓ {{ n.tr.received_by|who }} {{ n.tr.received_at|date:"d/m/Y H:i" }}{% endif %}</div>
     <div class="sign"><div>أمين المخزن (الصرف)</div><div>المستلم ({{ n.tr.to_warehouse }})</div></div>
   </div>
   {% empty %}

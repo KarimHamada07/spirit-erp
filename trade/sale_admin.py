@@ -350,6 +350,8 @@ def make_admin(confirm_action):
         def save_model(self, request, obj, form, change):
             if obj.customer_id and obj.customer.seller_id:
                 obj.seller_id = obj.customer.seller_id
+            if not obj.created_by_id:
+                obj.created_by = request.user          # عشان "فواتير من المخزن" والرسايل تروح للي عملها
             super().save_model(request, obj, form, change)
 
         def save_related(self, request, form, formsets, change):

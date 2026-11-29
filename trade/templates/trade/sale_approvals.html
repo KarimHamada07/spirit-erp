@@ -1,5 +1,5 @@
 {% extends "admin/base.html" %}
-{% load humanize %}
+{% load humanize barcode_tags %}
 {% block content_title %}فواتير مستنية موافقة{% endblock %}
 {% block breadcrumbs %}{% endblock %}
 {% block content %}
@@ -7,7 +7,7 @@
 <div class="card mb-3"><div class="card-body">
   <div class="d-flex justify-content-between flex-wrap" style="gap:8px">
     <div><b style="font-size:17px">فاتورة #{{ r.inv.pk }} — {{ r.inv.get_channel_display }}</b>
-      <div class="text-muted">{{ r.inv.date|date:"d/m/Y" }} · {{ r.inv.customer.name|default:"—" }} · البائع: {{ r.inv.seller.name|default:"—" }}{% if r.inv.created_by %} · عملها: {{ r.inv.created_by.get_full_name|default:r.inv.created_by.username }}{% endif %}</div></div>
+      <div class="text-muted">{{ r.inv.date|date:"d/m/Y" }} · {{ r.inv.customer.name|default:"—" }} · البائع: {{ r.inv.seller.name|default:"—" }}{% if r.inv.created_by %} · عملها: {{ r.inv.created_by|who }}{% endif %}</div></div>
     <div class="text-left"><div class="text-muted">صافي الفاتورة</div><b style="font-size:20px">{{ r.inv.total|floatformat:2|intcomma }}</b></div>
   </div>
   <div class="alert alert-warning my-2"><i class="fas fa-triangle-exclamation"></i> {{ r.inv.approval_reason }}</div>

@@ -1,4 +1,5 @@
 {% extends "admin/base.html" %}
+{% load barcode_tags %}
 {% block content_title %}طلبات الصرف{% endblock %}
 {% block breadcrumbs %}{% endblock %}
 {% block content %}
@@ -6,7 +7,7 @@
 <form method="post" class="card mb-3">{% csrf_token %}<input type="hidden" name="invoice" value="{{ r.inv.pk }}">
   <div class="card-header d-flex flex-wrap justify-content-between align-items-center" style="gap:8px">
     <h3 class="card-title mb-0">فاتورة #{{ r.inv.pk }} — {{ r.inv.customer.name|default:"عميل نقدي" }}</h3>
-    <small class="text-muted">طلبها {{ r.inv.created_by.get_full_name|default:r.inv.created_by.username|default:"—" }} — {{ r.inv.date|date:"d/m/Y" }}</small>
+    <small class="text-muted">طلبها {{ r.inv.created_by|who }} — {{ r.inv.date|date:"d/m/Y" }}</small>
   </div>
   <div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0">
     <thead><tr><th style="width:70px">اتجهز</th><th>كود الصنف</th><th>اسم الصنف</th><th>اللون</th><th>المقاس</th><th>العدد</th></tr></thead>

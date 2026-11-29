@@ -18,3 +18,11 @@ def sale_code(pk):
 @register.filter
 def online_code(pk):
     return barcodes.online_code(pk)
+
+
+@register.filter
+def who(user):
+    """اسم المستخدم الكامل أو اليوزر، ولو مفيش = "—" (من غير ما الصفحة تقع لو فاضي)"""
+    if not user:
+        return "—"
+    return user.get_full_name() or user.get_username()

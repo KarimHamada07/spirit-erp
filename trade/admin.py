@@ -416,6 +416,8 @@ class SaleReturnAdmin(admin.ModelAdmin):
         return super().render_change_form(request, context, *args, **kwargs)
 
     def save_model(self, request, obj, form, change):
+        if not obj.created_by_id:
+            obj.created_by = request.user
         super().save_model(request, obj, form, change)
         note = invoice_discount_note(obj.invoice) if obj.invoice_id else ""
         if note:

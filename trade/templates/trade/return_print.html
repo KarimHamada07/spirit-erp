@@ -1,4 +1,4 @@
-{% load static %}<!DOCTYPE html>
+{% load static barcode_tags %}<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -41,7 +41,7 @@
       </div>
     </div>
     {% if first.notes %}<div class="notes"><b>ملاحظات:</b> {{ first.notes }}</div>{% endif %}
-    <div class="seller">عمله: <b>{% if first.created_by %}{{ first.created_by.get_full_name|default:first.created_by.username }}{% else %}—{% endif %}</b></div>
+    <div class="seller">عمله: <b>{% if first.created_by %}{{ first.created_by|who }}{% else %}—{% endif %}</b></div>
   </div>
 </body>
 </html>
