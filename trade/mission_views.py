@@ -65,6 +65,7 @@ def mission_request(request):
     """طلب مأمورية: التاريخ، النوع (داخلية/خارجية)، المكان، من الساعة، إلى الساعة. بيستنى موافقة مدير الحسابات"""
     from datetime import date as _d
     data = {k: request.POST.get(k, "").strip() for k in ("date", "kind", "place", "from", "to", "purpose")}
+    data["purpose"] = " ".join(data["purpose"].split())
     try:
         day = _d.fromisoformat(data["date"])
     except ValueError:
@@ -79,6 +80,8 @@ def mission_request(request):
         errors.append("اختار نوع المأمورية (داخلية أو خارجية)")
     if not data["place"]:
         errors.append("اكتب مكان المأمورية")
+    if not data["purpose"]:
+        errors.append("اكتب الغرض من المأمورية")
     if not t1 or not t2:
         errors.append("اكتب من الساعة كام لحد الساعة كام")
     elif t2 <= t1:

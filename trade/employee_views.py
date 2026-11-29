@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .customer_views import _period, statement_response
+from .models import leave_balance
 from .models import CashBox, CashEntry, EmployeeProfile, EmployeeTxn, LeaveRequest
 from .notify import fmt, log_event
 from .payroll import approve_payroll, balance, employee_statement, payroll_rows
@@ -168,7 +169,8 @@ def leaves(request):
         **admin.site.each_context(request), "title": "الإجازات والأذونات",
         "mine": LeaveRequest.objects.filter(user=request.user).select_related("reviewed_by")[:30],
         "pending": pending,
-        "approver": approver, "kinds": LeaveRequest.KINDS, "today": timezone.localdate().isoformat()})
+        "approver": approver, "kinds": LeaveRequest.KINDS, "today": timezone.localdate().isoformat(),
+        "balance": leave_balance(request.user)})
 
 
 @staff_member_required
@@ -195,6 +197,14 @@ def leave_request(request):
             messages.error(request, "اكتب عدد ساعات الإذن")
             return redirect("leaves")
         d2 = d1
+    if kind == "annual":
+        bal = leave_balance(request.user, d1.year)
+        days = (d2 - d1).days + 1
+        if days > bal["left"] - bal["pending"]:
+            messages.error(request, f"رصيد إجازاتك الاعتيادية {bal['left'] - bal['pending']} يوم بس "
+                                    f"(من {bal['allowed']}، اتاخد {bal['taken']}"
+                                    + (f" ومستني {bal['pending']}" if bal["pending"] else "") + f") والطلب {days} يوم")
+            return redirect("leaves")
     lv = LeaveRequest.objects.create(user=request.user, kind=kind, start_date=d1, end_date=d2, hours=hours,
                                      reason=request.POST.get("reason", "").strip()[:200])
     log_event(f"🗓 طلب {lv.get_kind_display()}: {_name(request.user)} — من {d1} لحد {d2}"

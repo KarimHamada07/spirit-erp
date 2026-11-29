@@ -79,7 +79,7 @@ ROLE_PERMISSIONS = {
     + _HR_READ + ["view_stockcount", "view_stockcountline"] + _WEB_ORDERS + ["view_productimage"]
     + ["approve_custodyclearance", "change_custodyclearance", "view_custodyclearance"],
 
-    ROLE_WAREHOUSE_MANAGER: _STOCK_READ + _STOCK_WRITE + _PURCHASE + _ONLINE + _TRANSFERS + ["prepare_saleinvoice"]
+    ROLE_WAREHOUSE_MANAGER: _STOCK_READ + _STOCK_WRITE + _PURCHASE + _ONLINE + _TRANSFERS + ["prepare_saleinvoice", "receive_return"]
     + ["view_activitylog"] + _RETURNS_PURCHASE + _PRODUCTION + _STOCKCOUNT + _WEB_ORDERS + _WEB_PRODUCTS,
 
     ROLE_SALES: _STOCK_READ + _CUSTOMERS + _PAYMENTS + _SALES + _ONLINE
@@ -88,7 +88,7 @@ ROLE_PERMISSIONS = {
     + ["view_cashbox", "view_seller"] + _WEB_ORDERS
     + ["view_salereturn", "add_salereturn", "view_salereturnitem", "add_salereturnitem"],   # مرتجع من نقطة البيع
 
-    ROLE_WAREHOUSE_EMPLOYEE: _STOCKCOUNT + _TRANSFERS + ["prepare_saleinvoice"] + ["view_clothingmodel", "view_variant",
+    ROLE_WAREHOUSE_EMPLOYEE: _STOCKCOUNT + _TRANSFERS + ["prepare_saleinvoice", "receive_return"] + ["view_clothingmodel", "view_variant",
                               "view_purchaseinvoice", "view_onlineorder",
                               "change_onlineorder", "view_onlineorderitem"],
 

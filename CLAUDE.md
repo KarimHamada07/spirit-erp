@@ -127,6 +127,13 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
 - الأونلاين: الربح بيتحسب بـ `OnlineOrder.status_at` (يوم التحصيل/المرتجع)، مش `updated_at`.
 - أوامر: `nightly` (3 الفجر: نسخة + ملخص + النسخة لتليجرام)، `backup_db`، `debt_reminders`، `stock_alerts`،
   `telegram_test`.
+- المرتجعات (عميل/مورد) ليها `warehouse` (فاضي = الرئيسي): المحاسب يعملها في لوحة الإدارة من غير تأكيد، والمخزن يأكدها
+  من `dispatch_views.return_receipts` (صلاحية `receive_return`، `received_by`).
+- إلغاء فاتورة البيع `cancel_sale_invoice` (أكشن `cancel_sales` لـ `approve_saleinvoice` بس): بيرجّع المخزون ويعكس الفلوس
+  (`CashEntry` بالسالب) وبيمسح الدفعات؛ الفاتورة المؤكدة/الملغية مابتتمسحش. الخصم أقصاه 10% (`sale_admin.MAX_DISCOUNT_PCT`)
+  لغير مدير الحسابات، والتسوية مش أكتر من رصيد العميل اللي عندنا (`customer_credit_balance`).
+- رصيد الإجازات `EmployeeProfile.annual_leave_days` + `models.leave_balance(user, year)`. الجرد أعمى لغير مدير الحسابات،
+  وقيم المخزون والمكسب في تكويد الصنف لمدير الحسابات بس.
 
 ## اتفاقيات
 - اللغة عربي بس (`LANGUAGES = [("ar", ...)]`) مهما كانت لغة الموبايل. الكلام اللي Jazzmin/Django ما ترجموهوش

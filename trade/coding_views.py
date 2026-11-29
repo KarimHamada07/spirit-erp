@@ -165,6 +165,8 @@ def code_item(request, pk=None):
     existing = list(obj.variants.all()) if obj else []
     if request.method == "POST" and obj and request.POST.get("what") == "barcodes":
         return _save_barcodes(request, obj, existing)
+    if request.method == "POST" and obj and request.POST.get("what") == "photos":
+        return _save_photos(request, obj)
     if request.method == "POST":
         data = {k: request.POST.get(k, "").strip() for k in ("code", "name", "category", "notes", "unit_cost")}
         sizes = list(dict.fromkeys(s.upper() for s in _list(request.POST.get("sizes"))))
@@ -222,7 +224,9 @@ def code_item(request, pk=None):
     return render(request, "trade/coding_item.html", _ctx(
         request, "تعديل صنف" if obj else "تكويد صنف", obj=obj, data=data, errors=errors,
         categories=ClothingModel.CATEGORIES, variants=variants,
-        margins=item_margins(obj, variants) if obj else None))
+        margins=item_margins(obj, variants) if obj and _can_costs(request.user) else None,
+        photos=list(obj.images.all()) if obj else [],
+        colors=list(dict.fromkeys(v.color for v in variants if v.color))))
 
 
 def _save_barcodes(request, obj, variants):
@@ -270,3 +274,31 @@ def item_margins(model, variants):
                      "series_profit": wholesale["profit"] * series if wholesale and series > 1 else None})
     return {"rows": rows, "has_cost": bool(model.unit_cost) or any(v.avg_cost for v in variants),
             "series": series}
+
+
+def _can_costs(user):
+    """التكلفة والمكسب لمدير الحسابات بس"""
+    return user.is_superuser or user.has_perm("trade.approve_saleinvoice")
+
+
+def _save_photos(request, obj):
+    """صور المنتج (بتتصغر لوحدها وبتظهر في البيع السريع والمخزون والموقع)"""
+    from django.core.exceptions import ValidationError
+    from .models import ProductImage
+    if not request.user.has_perm("trade.add_productimage"):
+        raise PermissionDenied
+    files = request.FILES.getlist("photos")[:20]
+    color = request.POST.get("color", "").strip()[:30]
+    start = (obj.images.order_by("-sort").values_list("sort", flat=True).first() or 0) + 1
+    added = 0
+    try:
+        for n, f in enumerate(files):
+            ProductImage(model=obj, image=f, color=color, sort=start + n).save()
+            added += 1
+    except (ValidationError, ValueError, OSError) as e:
+        messages.error(request, f"صورة مش صالحة: {e}")
+    if added:
+        messages.success(request, f"اتضافت {added} صورة للصنف")
+    elif not files:
+        messages.error(request, "اختار صورة الأول")
+    return redirect("code_item_edit", pk=obj.pk)

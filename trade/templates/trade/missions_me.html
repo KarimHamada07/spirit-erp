@@ -63,8 +63,9 @@
       <div style="flex:1"><label class="mb-0">من الساعة</label><input type="time" name="from" class="form-control" required></div>
       <div style="flex:1"><label class="mb-0">إلى الساعة</label><input type="time" name="to" class="form-control" required></div>
     </div>
-    <input name="purpose" class="form-control" placeholder="الغرض (تحصيل، تسليم بضاعة، شراء خامات...)" maxlength="200">
-    <select name="customer" class="form-control"><option value="">— عميل (اختياري) —</option>{% for c in customers %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}</select>
+    <label class="mb-0">الغرض</label>
+    <textarea name="purpose" class="form-control" rows="2" style="height:auto" required maxlength="200"
+              placeholder="اكتب الغرض من المأمورية (مثلاً: تحصيل من محل النجمة، تسليم بضاعة، شراء خامات)"></textarea>
     <button class="big go" data-tip="بيتبعت لمدير الحسابات يوافق عليه، وبعدها تبدأ المأمورية من هنا"><i class="fas fa-paper-plane"></i> ابعت الطلب</button>
   </form>
 </div>

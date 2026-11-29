@@ -34,10 +34,12 @@ def treasury(request):
     entries = CashEntry.objects.select_related("box", "customer", "supplier", "invoice")
     if box_id.isdigit():
         entries = entries.filter(box_id=box_id)
+    rows = box_rows()
     context = {
         **admin.site.each_context(request),
         "title": "الخزينة",
-        "boxes": box_rows(),
+        "boxes": rows,
+        "boxes_total": sum((r["balance"] for r in rows), Decimal("0")),
         "shipping_due": shipping_outstanding(),
         "entries": entries[:150],
         "selected_box": box_id,

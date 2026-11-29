@@ -1,0 +1,19 @@
+{% extends "admin/base.html" %}
+{% block content_title %}استلام المرتجعات{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+{% block content %}
+{% for r in rows %}
+<form method="post" class="card mb-3" data-confirm="{{ r.action }}؟ المرتجع هيتأكد والمخزن والحسابات هيتحدثوا.">{% csrf_token %}
+  <input type="hidden" name="kind" value="{{ r.kind }}"><input type="hidden" name="pk" value="{{ r.ret.pk }}">
+  <div class="card-header d-flex flex-wrap justify-content-between align-items-center" style="gap:8px">
+    <h3 class="card-title mb-0">{{ r.title }}</h3>
+    <small class="text-muted">{{ r.ret.date|date:"d/m/Y" }} · المخزن: <b>{{ r.where }}</b>{% if r.ret.reason %} · السبب: {{ r.ret.reason }}{% endif %}</small>
+  </div>
+  <div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0">
+    <thead><tr><th>كود الصنف</th><th>اسم الصنف</th><th>اللون</th><th>المقاس</th><th>العدد</th></tr></thead>
+    <tbody>{% for v, q in r.items %}<tr><td>{{ v.model.code }}</td><td>{{ v.model.name }}</td><td>{{ v.color|default:"—" }}</td><td>{{ v.size }}</td><td><b>{{ q }}</b></td></tr>{% endfor %}</tbody>
+  </table></div></div>
+  <div class="card-footer"><button class="btn btn-primary" data-tip="بيأكد المرتجع: المخزن والحسابات بيتحدثوا"><i class="fas fa-check"></i> {{ r.action }}</button></div>
+</form>
+{% empty %}<div class="card"><div class="card-body text-muted">مفيش مرتجعات مستنية المخزن.</div></div>{% endfor %}
+{% endblock %}

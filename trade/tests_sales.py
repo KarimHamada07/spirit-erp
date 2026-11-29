@@ -314,13 +314,16 @@ class SaleAdminFormTests(SalesBase):
         html = self.boss.get(reverse("sale_print", args=[inv.pk])).content.decode()
         self.assertIn("<span>محفظة</span>", html)
         self.assertNotIn("هشام", html)                                             # العهدة مش في الفاتورة
-        # التسوية: من رصيد العميل (بتتسجل على حسابه)، من غير خزنة
+        # التسوية: من رصيد العميل (بتتسجل على حسابه)، من غير خزنة. لازم يبقى ليه رصيد يغطي الفاتورة
+        self.assertContains(self.post(self.boss, qty=1, method="settle", box=""), "رصيده عندنا 0.00 بس")
+        from trade.models import Payment
+        Payment.objects.create(customer=self.cust, amount=D("500"), box=self.box)      # دفع مقدم 500
         self.assertEqual(self.post(self.boss, qty=1, method="settle", box="").status_code, 302)
         inv2 = SaleInvoice.objects.order_by("-id").first()
         self.boss.post(changelist, {"action": "confirm_sales", "_selected_action": [inv2.pk]})
         inv2.refresh_from_db()
         self.assertEqual((inv2.is_confirmed, inv2.payment_type, inv2.account_amount), (True, "credit", D("500")))
-        self.assertEqual(self.balance(), D("500"))
+        self.assertEqual(self.balance(), D("0"))                                    # الرصيد اتخصم منه
         self.assertIn("تسوية من رصيد العميل", self.boss.get(reverse("sale_print", args=[inv2.pk])).content.decode())
 
 
@@ -534,3 +537,106 @@ class NoCreatorPagesTests(SalesBase):
         self.assertEqual(self.boss.get(reverse("dispatch_list")).status_code, 200)
         self.assertEqual(self.boss.get(reverse("deliveries")).status_code, 200)
         self.assertEqual(self.boss.get(reverse("mission_approvals")).status_code, 200)
+
+
+
+class DiscountAndLeaveTests(SalesBase):
+    def test_discount_cap_and_percent_saved(self):
+        r = self.sell(self.sales, 2, [{"box": self.box.pk, "amount": 850}], discount=15, discount_type="percent")
+        self.assertIn("أقصى خصم 10%", r.json()["error"])
+        r = self.sell(self.sales, 2, [{"box": self.box.pk, "amount": 900}], discount=10, discount_type="percent")
+        self.assertTrue(r.json()["ok"], r.content)
+        self.assertEqual(SaleInvoice.objects.get().discount, D("100"))
+        r = self.sell(self.boss, 2, [{"box": self.box.pk, "amount": 800}], discount=20, discount_type="percent")
+        self.assertTrue(r.json()["ok"], r.content)                                  # مدير الحسابات
+        # لوحة الإدارة: النسبة بتتحول مبلغ في الفاتورة
+        url = reverse("admin:trade_saleinvoice_add")
+        base = {"customer": self.cust.pk, "date": timezone.localdate().isoformat(), "pay_method": "cash",
+                "pay_box": self.box.pk, "channel": "retail", "seller": "", "discount": "", "discount_percent": "5",
+                "notes": "", "delivery": "customer", "items-TOTAL_FORMS": "1", "items-INITIAL_FORMS": "0",
+                "items-MIN_NUM_FORMS": "0", "items-MAX_NUM_FORMS": "1000", "items-0-model_code": "H-1",
+                "items-0-color": "أسود", "items-0-size": "L", "items-0-quantity": "2", "items-0-unit_price": "500"}
+        self.assertEqual(self.boss.post(url, base).status_code, 302)
+        self.assertEqual(SaleInvoice.objects.order_by("-id").first().discount, D("50"))
+        sales_admin = self.sales.post(url, {**base, "discount_percent": "12"})
+        self.assertContains(sales_admin, "أقصى خصم 10%")
+
+    def test_leave_balance(self):
+        from trade.models import EmployeeProfile, LeaveRequest
+        EmployeeProfile.objects.create(user=self.sales_u, annual_leave_days=3)
+        self.assertContains(self.sales.get(reverse("leaves")), "<b>3</b> يوم من 3")
+        d = timezone.localdate()
+        self.sales.post(reverse("leave_request"), {"kind": "annual", "start_date": d.isoformat(),
+                                                   "end_date": (d + timedelta(days=4)).isoformat()})
+        self.assertFalse(LeaveRequest.objects.exists())                             # 5 أيام أكتر من الرصيد
+        self.sales.post(reverse("leave_request"), {"kind": "annual", "start_date": d.isoformat(),
+                                                   "end_date": (d + timedelta(days=1)).isoformat()})
+        lv = LeaveRequest.objects.get()
+        lv.status = LeaveRequest.APPROVED
+        lv.save()
+        self.assertContains(self.sales.get(reverse("leaves")), "<b>1</b> يوم من 3")
+
+    def test_treasury_total_and_blind_count(self):
+        from trade.models import StockCount
+        self.assertContains(self.boss.get(reverse("treasury")), "إجمالي الخزن")
+        c = StockCount.objects.create(name="ج")
+        _wu, wh = login("store", "موظف مخزن")
+        page = wh.get(reverse("stock_count_detail", args=[c.pk])).content.decode()
+        self.assertIn('"system": null', page)
+        self.assertIn('"system": 50', self.boss.get(reverse("stock_count_detail", args=[c.pk])).content.decode())
+        inv = self.sales.get(reverse("inventory_detail", args=[self.v.model_id])).content.decode()
+        self.assertNotIn("قيمة المخزون", inv)
+        self.assertIn("قيمة المخزون", self.boss.get(reverse("inventory_detail", args=[self.v.model_id])).content.decode())
+
+
+class ReturnReceiptAndCancelTests(SalesBase):
+    def test_sale_return_waits_for_warehouse_and_goes_to_chosen_store(self):
+        from trade.models import SaleReturn, SaleReturnItem, Warehouse, level_map
+        self.sell(self.boss, 2, [{"box": self.box.pk, "amount": 1000}])
+        inv = SaleInvoice.objects.get()
+        shop = Warehouse.shop()
+        ret = SaleReturn.objects.create(invoice=inv, refund_mode="box", refund_box=self.box, warehouse=shop,
+                                        reason="مقاس")
+        SaleReturnItem.objects.create(return_doc=ret, sale_item=inv.items.get(), quantity=1)
+        self.assertEqual(Variant.objects.get(pk=self.v.pk).quantity, 48)            # لسه ما اتأكدش
+        _wu, wh = login("store", "مدير مخزن")
+        self.assertContains(wh.get(reverse("return_receipts")), f"مرتجع عميل #{ret.pk}")
+        self.assertEqual(self.sales.get(reverse("return_receipts")).status_code, 403)
+        wh.post(reverse("return_receipts"), {"kind": "sale", "pk": ret.pk})
+        ret.refresh_from_db()
+        self.assertTrue(ret.is_confirmed)
+        self.assertEqual(Variant.objects.get(pk=self.v.pk).quantity, 49)
+        self.assertEqual(level_map(shop, [self.v.pk]).get(self.v.pk), 1)              # رجع ستوك المحل
+        self.assertEqual(self.box.balance, D("500"))                                  # 1000 − 500 رد
+
+    def test_purchase_return_from_chosen_store(self):
+        from trade.models import PurchaseReturn, PurchaseReturnItem, Supplier, Warehouse
+        shop = Warehouse.shop()
+        ret = PurchaseReturn.objects.create(supplier=Supplier.objects.create(name="م"), warehouse=shop)
+        PurchaseReturnItem.objects.create(return_doc=ret, variant=self.v, quantity=2, unit_cost=D("200"))
+        _wu, wh = login("store", "مدير مخزن")
+        r = wh.post(reverse("return_receipts"), {"kind": "purchase", "pk": ret.pk}, follow=True)
+        self.assertContains(r, "أقل من المرتجع")                                   # ستوك المحل فاضي
+        ret.warehouse = None
+        ret.save()
+        wh.post(reverse("return_receipts"), {"kind": "purchase", "pk": ret.pk})
+        ret.refresh_from_db()
+        self.assertTrue(ret.is_confirmed)
+        self.assertEqual(Variant.objects.get(pk=self.v.pk).quantity, 48)
+
+    def test_cancel_returns_stock_and_money(self):
+        r = self.sell(self.boss, 2, [{"box": self.box.pk, "amount": 300}, {"box": "account", "amount": 700}])
+        inv = SaleInvoice.objects.get(pk=r.json()["id"])
+        self.assertEqual((Variant.objects.get(pk=self.v.pk).quantity, self.box.balance, self.balance()),
+                         (48, D("300"), D("700")))
+        changelist = reverse("admin:trade_saleinvoice_changelist")
+        self.sales.post(changelist, {"action": "cancel_sales", "_selected_action": [inv.pk]})
+        inv.refresh_from_db()
+        self.assertFalse(inv.is_cancelled)                                           # السيلز مينفعش
+        self.boss.post(changelist, {"action": "cancel_sales", "_selected_action": [inv.pk]})
+        inv.refresh_from_db()
+        self.assertTrue(inv.is_cancelled)
+        self.assertEqual((Variant.objects.get(pk=self.v.pk).quantity, self.box.balance, self.balance()),
+                         (50, D("0"), D("0")))
+        self.assertContains(self.boss.get(reverse("sale_print", args=[inv.pk])), "ملغية")
+        self.assertEqual(self.boss.post(reverse("admin:trade_saleinvoice_delete", args=[inv.pk]), {"post": "yes"}).status_code, 403)

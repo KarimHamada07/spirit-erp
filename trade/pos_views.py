@@ -66,10 +66,15 @@ def pos(request):
     variants = list(variants)
     ids = [v.pk for v in variants]
     shop_q = shop_available(ids) if Warehouse.shop() else {}
+    from .models import ProductImage
+    thumbs = {}
+    for img in ProductImage.objects.filter(model_id__in={v.model_id for v in variants}).order_by("sort", "id"):
+        thumbs.setdefault(img.model_id, img.thumb_url)
     main_q = level_map(Warehouse.main(), ids) if Warehouse.main() else {}
     data = [{
         "id": v.id,
         "shop": shop_q.get(v.id, 0),
+        "img": thumbs.get(v.model_id, ""),
         "main": main_q.get(v.id, v.quantity),
         "held": held.get(v.id, {}).get("total", 0),
         "name": v.model.name,
@@ -87,6 +92,7 @@ def pos(request):
         **admin.site.each_context(request),
         "title": "بيع سريع",
         "variants": data,
+        "max_discount": 100 if request.user.is_superuser or request.user.has_perm("trade.approve_saleinvoice") else 10,
         "last_invoice": SaleInvoice.objects.filter(created_by=request.user).order_by("-id").first(),
         "customers": Customer.objects.select_related("seller").order_by("name"),
         "sellers": Seller.objects.filter(is_active=True).order_by("name"),
@@ -245,6 +251,10 @@ def pos_checkout(request):
                 discount = (gross * percent / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             if discount > gross:
                 raise ValidationError("الخصم أكبر من إجمالي الفاتورة")
+            from .sale_admin import discount_error
+            err = discount_error(request.user, gross, discount, percent)
+            if err:
+                raise ValidationError(err)
             total = gross - discount
             paid = sum((a for _b, a in allocations), Decimal("0"))
             if account is None:
@@ -620,10 +630,15 @@ def pos_return(request):
             for si, qty in picks:
                 by_inv.setdefault(si.invoice_id, []).append((si, qty))
             rets = []
+            from .models import Warehouse
+            shop = Warehouse.shop()
             for inv_id, lines in by_inv.items():
+                src = lines[0][0].invoice.source
                 r = SaleReturn.objects.create(invoice_id=inv_id, date=ret_date, reason=reason, delivery=delivery,
                                               notes=(payload.get("notes") or "").strip()[:500], group=group,
-                                              created_by=request.user)
+                                              created_by=request.user,
+                                              # اللي اتباع من الستوك بيرجع للستوك، والقديم للرئيسي
+                                              warehouse=shop if src in ("stock", "warehouse") else None)
                 for si, qty in lines:
                     SaleReturnItem.objects.create(return_doc=r, sale_item=si, quantity=qty)
                 rets.append(r)
