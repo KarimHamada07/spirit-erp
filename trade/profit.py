@@ -123,7 +123,7 @@ def _stock_by_model():
     return res
 
 
-def customer_profitability(d1, d2, channel=""):
+def customer_profitability(d1, d2, channel="", customer=None):
     """المكسب من كل تاجر/عميل في الفترة: مبيعاته بعد الخصم ناقص المرتجعات، والتكلفة، والربح، ونسبة الخصم
     اللي بياخدها. العملاء النقدي (من غير اسم) متجمعين في سطر واحد."""
     rows = OrderedDict()
@@ -140,6 +140,8 @@ def customer_profitability(d1, d2, channel=""):
                 .select_related("customer").prefetch_related("items"))
     if channel:
         invoices = invoices.filter(channel=channel)
+    if customer is not None:
+        invoices = invoices.filter(customer=customer)
     for inv in invoices:
         items = list(inv.items.all())
         gross = sum((i.quantity * i.unit_price for i in items), ZERO)
@@ -157,6 +159,8 @@ def customer_profitability(d1, d2, channel=""):
                .select_related("sale_item", "return_doc__invoice__customer"))
     if channel:
         returns = returns.filter(return_doc__invoice__channel=channel)
+    if customer is not None:
+        returns = returns.filter(return_doc__invoice__customer=customer)
     for ri in returns:
         r = row(ri.return_doc.invoice.customer)
         r["returned"] += ri.quantity

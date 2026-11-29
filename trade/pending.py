@@ -44,6 +44,19 @@ def pending_items(user):
     from .employee_views import leave_approver_qs
     add("leaves", "طلبات إجازة مستنية موافقتك", leave_approver_qs(user).count(),
         reverse("leaves"), "fas fa-umbrella-beach")
+    if user.has_perm("trade.prepare_saleinvoice"):
+        add("prep_requests", "طلبات صرف مستنية تجهيز",
+            SaleInvoice.objects.filter(fulfillment="preparing", is_confirmed=False).count(),
+            reverse("prep_requests"), "fas fa-boxes-packing")
+    if user.has_perm("trade.add_saleinvoice"):
+        from .fulfillment import ready_for
+        add("deliveries", "فواتير جاهزة في ستوك المحل للتسليم", ready_for(user).count(),
+            reverse("deliveries"), "fas fa-truck-ramp-box")
+    if user.has_perm("trade.approve_mission"):
+        from .models import Mission
+        add("mission_approvals", "طلبات مأموريات مستنية موافقتك",
+            Mission.objects.filter(approval="pending").exclude(user=user).count(),
+            reverse("mission_approvals"), "fas fa-calendar-check")
     if user.has_perm("trade.approve_custodyclearance"):
         add("custody_approvals", "طلبات تصفية عهدة مستنية موافقتك",
             CustodyClearance.objects.filter(status=CustodyClearance.PENDING).count(),

@@ -10,17 +10,18 @@
          box-shadow: 0 2px 8px rgba(0,0,0,.12); }
   .kpi .label { font-size: 14px; opacity: .9; }
   .kpi .value { font-size: 26px; font-weight: 700; line-height: 1.3; }
-  .bg-k1 { background: var(--erp-card,#fff); color: var(--erp-ink,#111); border:1px solid var(--erp-line,#e2e2e4); box-shadow:none; }
-  .bg-k2 { background:#000000; color:#fff; border-color:#000000; }
-  .bg-k3 { background:#fe0000; color:#fff; border-color:#fe0000; }
-  .bg-k3.clear { background: var(--erp-card,#fff); color: var(--erp-ink,#111); border:1px solid var(--erp-line,#e2e2e4); box-shadow:none; }
+  /* ألوان خاصة بالصفحة (مش bg-k1/bg-k2 عشان الثيم العام بيلوّنهم) */
+  .kpi.ck-dark { background: #000 !important; color: #fff !important; }
+  .kpi.ck-red { background: #fe0000 !important; color: #fff !important; }
+  .kpi.ck-light { background: var(--erp-card,#fff) !important; color: var(--erp-ink,#111) !important; border:1px solid var(--erp-line,#e2e2e4); box-shadow:none; }
+  .kpi.ck-light::after { display: none; }
   @media (max-width: 767px) { .kpi .value { font-size: 22px; } }
 </style>
 
 <div class="mb-3">
   <a href="{% url 'customers' %}" class="btn btn-outline-secondary">&rarr; كل العملاء</a>
   {% if perms.trade.add_saleinvoice %}<a href="{% url 'pos' %}?customer={{ customer.pk }}" class="btn btn-primary"
-     data-tip="يفتح نقطة البيع والعميل ده متختار، وأسعاره الثابتة بتنزل لوحدها"><i class="fas fa-cash-register"></i> بيع جديد له</a>{% endif %}
+     data-tip="يفتح البيع السريع والعميل ده متختار، وأسعاره الثابتة بتنزل لوحدها"><i class="fas fa-cash-register"></i> بيع جديد له</a>{% endif %}
   {% if customer.phone %}<a href="tel:{{ customer.phone }}" class="btn btn-outline-primary" data-tip="اتصال بالعميل"><i class="fas fa-phone"></i> {{ customer.phone }}</a>
   <a href="{{ wa_chat }}" target="_blank" rel="noopener" class="btn btn-outline-success" data-tip="يفتح شات واتساب مع العميل"><i class="fab fa-whatsapp"></i> واتساب</a>
   <a href="{{ wa_statement }}" target="_blank" rel="noopener" class="btn btn-success"
@@ -54,13 +55,19 @@
 {% include "trade/_statement_box.html" with pdf_url=pdf_url xlsx_url=xlsx_url %}
 
 <div class="row">
-  <div class="col-md-4 col-6"><div class="kpi bg-k1"><div class="label">إجمالي الآجل</div>
-    <div class="value">{{ customer.credit_total|floatformat:2|intcomma }}</div></div></div>
-  <div class="col-md-4 col-6"><div class="kpi bg-k2"><div class="label">إجمالي المدفوع</div>
-    <div class="value">{{ customer.paid_total|floatformat:2|intcomma }}</div></div></div>
-  <div class="col-md-4 col-12"><div class="kpi bg-k3{% if customer.balance <= 0 %} clear{% endif %}">
+  <div class="col-lg col-6"><div class="kpi ck-dark"><div class="label">إجمالي الفواتير</div>
+    <div class="value">{{ totals.invoices|floatformat:2|intcomma }}</div></div></div>
+  <div class="col-lg col-6"><div class="kpi ck-light"><div class="label">إجمالي المرتجعات</div>
+    <div class="value">{{ totals.returns|floatformat:2|intcomma }}</div></div></div>
+  <div class="col-lg col-6"><div class="kpi ck-light"><div class="label">إجمالي الدفعات</div>
+    <div class="value">{{ totals.payments|floatformat:2|intcomma }}</div></div></div>
+  <div class="col-lg col-6"><div class="kpi {% if customer.balance > 0 %}ck-red{% else %}ck-light{% endif %}">
     <div class="label">المتبقي على العميل</div>
     <div class="value">{{ customer.balance|floatformat:2|intcomma }}</div></div></div>
+  {% if profit is not None %}<div class="col-lg col-12"><div class="kpi ck-light" data-tip="ربحك من العميل ده من أول التعامل: مبيعاته بعد الخصم ناقص المرتجعات والتكلفة (بيظهر للي ليه صلاحية الربح بس، ومش بيظهر في كشف الحساب)">
+    <div class="label">إجمالي الربح من العميل</div>
+    <div class="value" style="color:#137333">{{ profit.profit|floatformat:2|intcomma }}</div>
+    <div style="font-size:12px;opacity:.75">هامش {% if profit.margin is not None %}{{ profit.margin|floatformat:1 }}%{% else %}—{% endif %}</div></div></div>{% endif %}
 </div>
 
 {% if customer.balance > 0 %}

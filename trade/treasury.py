@@ -53,11 +53,23 @@ def ensure_custody_boxes():
                                               defaults={"method": method, "holder": holder})
 
 
+DEFAULT_WAREHOUSES = [("المخزن الرئيسي", "main"), ("ستوك المحل", "shop"), ("مخزن المصنع", "factory"),
+                      ("مخزن القماش", "fabric")]
+
+
+def ensure_warehouses():
+    from .models import Warehouse
+    for name, kind in DEFAULT_WAREHOUSES:
+        if not Warehouse.objects.filter(kind=kind).exists():
+            Warehouse.objects.get_or_create(name=name, defaults={"kind": kind})
+
+
 def ensure_defaults(using="default", **kwargs):
     """بيتنفذ بعد كل migrate: يضيف الخزن والبائعين ونسب العمولة لو مش موجودين (من غير ما يمسح أي تعديل)"""
     for name, method, holder in DEFAULT_BOXES:
         CashBox.objects.get_or_create(name=name, defaults={"method": method, "holder": holder})
     ensure_custody_boxes()
+    ensure_warehouses()
     for name, commissionable in DEFAULT_SELLERS:
         Seller.objects.get_or_create(name=name, defaults={"is_commissionable": commissionable})
     for channel, _label in CommissionRate.CHANNELS:

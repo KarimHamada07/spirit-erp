@@ -82,6 +82,8 @@
   }
 </style>
 
+{% if last_invoice %}<div class="text-left mb-2"><a href="{% url 'sale_print' last_invoice.pk %}" target="_blank" class="btn btn-outline-danger btn-sm"
+   data-tip="اطبع آخر فاتورة عملتها (#{{ last_invoice.pk }})"><i class="fas fa-print"></i> طباعة آخر فاتورة #{{ last_invoice.pk }}</a></div>{% endif %}
 {% if can_return %}
 <div class="pos-mode" role="tablist">
   <button type="button" class="on" data-mode="sale" data-tip="فاتورة بيع جديدة"><i class="fas fa-cash-register"></i> بيع</button>
@@ -175,6 +177,13 @@
             <input id="inv-date" type="date" class="form-control" value="{{ today }}" max="{{ today }}" data-today="{{ today }}">
             <small id="date-note" class="text-warning d-none">{% if can_date %}هتتسجل بالتاريخ ده{% else %}تغيير التاريخ = الفاتورة هتستنى موافقة مدير الحسابات{% endif %}</small>
           </div>
+          <div class="col-12 mb-2">
+            <label class="mb-1">البضاعة هتتسحب منين؟ *</label>
+            <div class="disc-type" id="source" style="height:42px">
+              <button type="button" class="on" data-src="stock" data-tip="البضاعة موجودة في ستوك المحل: الفاتورة بتتأكد والفلوس بتتسجل على طول">من ستوك المحل</button>
+              <button type="button" data-src="warehouse" data-tip="البضاعة في المخزن: بتتبعت للمخزن طلب صرف يجهزها، وبعدين تسلّمها وتتسجل الفلوس">من المخزن</button>
+            </div>
+          </div>
           <div class="col-md-6 mb-2">
             <label class="mb-1">نوع الفاتورة *</label>
             <select id="channel" class="form-control">
@@ -252,6 +261,10 @@
 <script>
 (function () {
   var V = JSON.parse(document.getElementById("variants").textContent);
+  // المتاح حسب مكان السحب (ستوك المحل أو المخزن الرئيسي)
+  var source = "stock";
+  function applySource() { V.forEach(function (v) { v.qty = source === "warehouse" ? v.main : v.shop; }); }
+  applySource();
   var cart = {};
   var csrf = "{{ csrf_token }}";
   var checkoutUrl = "{% url 'pos_checkout' %}";
@@ -522,7 +535,8 @@
 
   function add(id) {
     var v = V.find(function (x) { return x.id === id; });
-    if (!v || v.qty <= 0) return;
+    if (!v) return;
+    if (v.qty <= 0) { toast(source === "warehouse" ? "مش موجود في المخزن" : "مش موجود في ستوك المحل — جرّب \"من المخزن\""); return; }
     var c = cart[id];
     if (c) {
       if (c.qty >= c.max) { alert("وصلت لأقصى كمية متاحة في المخزن"); return; }
@@ -777,6 +791,18 @@
     renderCart();
   }
   // الجملة والقطاعي: الأسعار بتتغير لوحدها لما تغيّر نوع البيع
+  document.querySelectorAll("#source button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      source = b.getAttribute("data-src");
+      document.querySelectorAll("#source button").forEach(function (x) { x.classList.toggle("on", x === b); });
+      applySource();
+      Object.keys(cart).forEach(function (id) {
+        var v = V.find(function (x) { return x.id === parseInt(id, 10); });
+        if (v) cart[id].max = v.qty;
+      });
+      renderProducts(); renderCart();
+    });
+  });
   document.getElementById("channel").addEventListener("change", function () {
     if (channel() !== "wholesale") { bundles = {}; Object.keys(cart).forEach(function (id) { delete cart[id].bundle; }); }
     applyPrices(); renderProducts();
@@ -829,7 +855,7 @@
         discount_type: discType,
         customer: document.getElementById("customer").value || null,
         seller: document.getElementById("seller").value,
-        channel: document.getElementById("channel").value,
+        channel: document.getElementById("channel").value, source: source,
         date: elDate.value, delivery: delivery,
         notes: document.getElementById("inv-notes").value,
         payments: payRows.map(function (r) { return {box: r.box, amount: parseFloat(r.amount) || 0}; })

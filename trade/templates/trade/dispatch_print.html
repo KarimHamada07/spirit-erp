@@ -16,25 +16,30 @@
   {% include "trade/_print_bar.html" with default_size="a5" print_kind="dispatch" %}
   {% for n in notes %}
   <div class="sheet">
+    {% if n.tr.status != "sent" %}<div class="stamp">مسودة</div>{% endif %}
     <div class="brand">
       <img src="{% static 'trade/img/invoice_logo.png' %}" alt="" onerror="this.style.display='none'">
       <div class="shop">{{ shop_name }}</div>
-      <div class="no">فاتورة بيع<br><b style="font-size:16px;color:#000">#{{ n.inv.pk }}</b></div>
+      <div class="no">رقم الإذن<br><b style="font-size:16px;color:#000">#{{ n.tr.pk }}</b></div>
     </div>
     <div class="doc-title"><span>إذن صرف</span></div>
     <div class="info">
-      <div>التاريخ: <b>{{ n.inv.date|date:"d/m/Y" }}</b></div>
-      <div>اسم العميل: <b>{{ n.inv.customer.name|default:"عميل نقدي" }}</b>{% if n.inv.customer.shop_name %} — {{ n.inv.customer.shop_name }}{% endif %}</div>
+      <div>التاريخ: <b>{{ n.tr.date|date:"d/m/Y" }}</b></div>
+      <div>من مخزن: <b>{{ n.tr.from_warehouse }}</b></div>
+      <div>المستلم: <b>{{ n.tr.to_warehouse }}</b></div>
+      {% if n.tr.sale_invoice_id %}<div>لفاتورة بيع: <b>#{{ n.tr.sale_invoice_id }}</b>{% if n.tr.sale_invoice.customer %} — {{ n.tr.sale_invoice.customer.name }}{% endif %}</div>{% endif %}
+      {% if n.tr.notes %}<div>ملاحظات: {{ n.tr.notes }}</div>{% endif %}
     </div>
     <table class="items">
-      <thead><tr><th>كود الصنف</th><th>اسم الصنف</th><th>اللون</th><th>المقاس</th><th>الكمية</th></tr></thead>
-      <tbody>{% for r in n.rows %}<tr><td>{{ r.code }}</td><td>{{ r.name }}</td><td>{{ r.color|default:"—" }}</td><td>{{ r.size }}</td><td><b>{{ r.qty }}</b></td></tr>{% endfor %}</tbody>
-      <tfoot><tr><td colspan="4"><b>إجمالي القطع</b></td><td><b>{{ n.pieces }}</b></td></tr></tfoot>
+      <thead><tr><th>كود الصنف</th><th>اسم الصنف</th><th>التصنيف</th><th>اللون</th><th>المقاس</th><th>الكمية</th></tr></thead>
+      <tbody>{% for r in n.rows %}<tr><td>{{ r.code }}</td><td>{{ r.name }}</td><td>{{ r.category|default:"—" }}</td><td>{{ r.color|default:"—" }}</td><td>{{ r.size }}</td><td><b>{{ r.qty }}</b></td></tr>{% endfor %}</tbody>
+      <tfoot><tr><td colspan="5"><b>إجمالي القطع</b></td><td><b>{{ n.pieces }}</b></td></tr></tfoot>
     </table>
-    <div class="sign"><div>أمين المخزن</div><div>المستلم</div></div>
+    <div style="margin-top:14px;font-size:14px">☐ استلمت الأصناف دي كاملة{% if n.tr.received %} — ✓ {{ n.tr.received_by.get_full_name|default:n.tr.received_by.username }} {{ n.tr.received_at|date:"d/m/Y H:i" }}{% endif %}</div>
+    <div class="sign"><div>أمين المخزن (الصرف)</div><div>المستلم ({{ n.tr.to_warehouse }})</div></div>
   </div>
   {% empty %}
-  <div class="sheet">مفيش فواتير مؤكدة بالأرقام دي.</div>
+  <div class="sheet">مفيش أذونات بالأرقام دي.</div>
   {% endfor %}
 </body>
 </html>

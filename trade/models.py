@@ -286,6 +286,8 @@ class PurchaseInvoice(models.Model):
     """فاتورة توريد من المورد"""
     supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, verbose_name="المورد")
     date = models.DateField("التاريخ")
+    warehouse = models.ForeignKey("Warehouse", on_delete=models.PROTECT, null=True, blank=True,
+                                  verbose_name="المخزن", help_text="البضاعة هتدخل أنهي مخزن (فاضي = المخزن الرئيسي)")
     notes = models.TextField("ملاحظات", blank=True)
     is_confirmed = models.BooleanField("مؤكدة", default=False, editable=False)
 
@@ -316,6 +318,9 @@ class PurchaseInvoice(models.Model):
             if item.wholesale_price:
                 v.wholesale_price = item.wholesale_price
             v.save()
+        if self.warehouse_id and not self.warehouse.is_main:
+            for item in self.items.all():
+                StockLevel.add(self.warehouse, item.variant_id, item.quantity)
         self.is_confirmed = True
         self.save()
 
@@ -363,6 +368,13 @@ class SaleInvoice(models.Model):
         validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("100"))])
     notes = models.TextField("ملاحظات", blank=True)
     delivery = models.CharField("طريقة التسليم", max_length=10, choices=DELIVERY, default="customer")
+    # البضاعة هتتسحب منين: ستوك المحل (على طول) أو المخزن (طلب صرف ← تجهيز ← تسليم). فاضي = المخزن الرئيسي (القديم)
+    SOURCES = [("stock", "من ستوك المحل"), ("warehouse", "من المخزن")]
+    source = models.CharField("تتسحب من", max_length=10, choices=SOURCES, blank=True, default="")
+    FULFILL = [("preparing", "جاري التجهيز"), ("ready", "جاهزة (في ستوك المحل)"), ("delivering", "جاري التسليم"),
+               ("delivered", "تم التسليم")]
+    fulfillment = models.CharField("حالة الصرف", max_length=12, choices=FULFILL, blank=True, default="",
+                                   db_index=True)
     is_confirmed = models.BooleanField("مؤكدة", default=False, editable=False)
     # طرق السداد اللي اتختارت: [{"box": id, "name": "...", "amount": "..."}] و"من الحساب" = account
     payment_plan = models.JSONField("طرق السداد", default=list, blank=True, editable=False)
@@ -388,7 +400,8 @@ class SaleInvoice(models.Model):
                         "تعديل سعر صنف لعميل سبق له شراءه (مدير الحسابات)"),
                        ("change_invoice_date", "تعديل تاريخ فاتورة البيع (مدير الحسابات)"),
                        ("change_sale_price", "تعديل سعر البيع في نقطة البيع (مدير الحسابات)"),
-                       ("approve_saleinvoice", "الموافقة على فواتير البيع (حد الائتمان وتغيير التاريخ)")]
+                       ("approve_saleinvoice", "الموافقة على فواتير البيع (حد الائتمان وتغيير التاريخ)"),
+                       ("prepare_saleinvoice", "تجهيز طلبات الصرف من المخزن")]
 
     def apply_percent(self):
         """لو الخصم بالنسبة: المبلغ = نسبة من مجموع البنود"""
@@ -442,15 +455,39 @@ class SaleInvoice(models.Model):
         if not self.items.exists():
             raise ValidationError("الفاتورة بدون أصناف")
         self.apply_percent()
-        for item in self.items.select_related("variant"):
-            v = Variant.objects.select_for_update().get(pk=item.variant_id)
-            if v.quantity < item.quantity:
-                raise ValidationError(f"الكمية غير كافية للصنف: {v} (المتاح {v.quantity})")
+        items = list(self.items.select_related("variant"))
+        need = {}
+        for item in items:
+            need[item.variant_id] = need.get(item.variant_id, 0) + item.quantity
+        Variant.objects.select_for_update().filter(pk__in=need).count()
+        # البضاعة بتتسحب منين: ستوك المحل (أو اللي اتجهز من المخزن واتحط في الستوك باسم الفاتورة) أو الرئيسي
+        shop = Warehouse.shop() if self.source in ("stock", "warehouse") else None
+        if self.source in ("stock", "warehouse") and shop is None:
+            raise ValidationError("مفيش مخزن \"ستوك المحل\" متسجل")
+        if shop is not None:
+            have = level_map(shop, need)
+            if self.source == "stock":                      # من غير القطع المحجوزة لفواتير تانية جاهزة للتسليم
+                res = shop_reserved(need, exclude_invoice=self)
+                have = {k: q - res.get(k, 0) for k, q in have.items()}
+            where = "ستوك المحل"
+        else:
+            have = level_map(Warehouse.main(), need) if Warehouse.main() else None
+            where = "المخزن الرئيسي"
+        for item in items:
+            v = Variant.objects.get(pk=item.variant_id)
+            avail = v.quantity if have is None else have.get(v.pk, 0)
+            if avail < need[v.pk] or v.quantity < item.quantity:
+                raise ValidationError(f"الكمية غير كافية للصنف: {v} (المتاح في {where} {max(avail, 0)})")
             item.unit_cost = v.cost_basis  # تثبيت التكلفة وقت البيع لحساب الربح
             item.save()
             v.quantity -= item.quantity
             v.save()
+        if shop is not None:
+            for vid, q in need.items():
+                StockLevel.add(shop, vid, -q)
         self.is_confirmed = True
+        if self.source == "warehouse":
+            self.fulfillment = "delivered"
         self.save()
 
 
@@ -1549,8 +1586,10 @@ for _model, _prop, _label in [(PurchaseInvoice, "total", "الإجمالي"), (S
 
 # ================= المأموريات =================
 class Mission(models.Model):
-    OPEN, DONE = "open", "done"
-    STATUSES = [(OPEN, "شغالة"), (DONE, "خلصت")]
+    PLANNED, OPEN, DONE = "planned", "open", "done"
+    STATUSES = [(PLANNED, "طلب (لسه ما بدأتش)"), (OPEN, "شغالة"), (DONE, "خلصت")]
+    KINDS = [("internal", "داخلية"), ("external", "خارجية")]
+    APPROVALS = [("pending", "مستنية موافقة"), ("approved", "اتوافق عليها"), ("rejected", "اترفضت")]
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="missions",
                              verbose_name="الموظف")
     purpose = models.CharField("الغرض", max_length=200)
@@ -1559,11 +1598,22 @@ class Mission(models.Model):
                                  verbose_name="العميل")
     supplier = models.ForeignKey(Supplier, on_delete=models.SET_NULL, null=True, blank=True,
                                  verbose_name="المورد")
-    status = models.CharField("الحالة", max_length=5, choices=STATUSES, default=OPEN, db_index=True)
+    status = models.CharField("الحالة", max_length=8, choices=STATUSES, default=OPEN, db_index=True)
     started_at = models.DateTimeField("البداية", default=timezone.now, db_index=True)
     ended_at = models.DateTimeField("النهاية", null=True, blank=True)
+    # طلب المأمورية: بيتوافق عليه من مدير الحسابات قبل ما يبدأ
+    kind = models.CharField("نوع المأمورية", max_length=10, choices=KINDS, blank=True)
+    mission_date = models.DateField("التاريخ", null=True, blank=True)
+    time_from = models.TimeField("من الساعة", null=True, blank=True)
+    time_to = models.TimeField("إلى الساعة", null=True, blank=True)
+    approval = models.CharField("الموافقة", max_length=10, choices=APPROVALS, blank=True, default="",
+                                db_index=True)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+", verbose_name="وافق/رفض")
+    decision_note = models.CharField("ملاحظة الرد", max_length=200, blank=True)
 
     class Meta:
+        permissions = [("approve_mission", "الموافقة على طلبات المأموريات")]
         verbose_name = "مأمورية"
         verbose_name_plural = "المأموريات"
         ordering = ["-started_at", "-id"]
@@ -1616,6 +1666,9 @@ class EmployeeProfile(models.Model):
                                 related_name="team", verbose_name="المدير المباشر",
                                 help_text="بيوافق على إجازاته وأذوناته (ومدير الحسابات كمان يقدر)")
     monthly_salary = models.DecimalField("المرتب الشهري", max_digits=12, decimal_places=2, default=0)
+    workplace = models.ForeignKey("Workplace", on_delete=models.SET_NULL, null=True, blank=True,
+                                  verbose_name="مكان البصمة",
+                                  help_text="المكان اللي الموظف لازم يبصم منه (المكتب أو المحل). فاضي = أي مكان شغل")
     shift_start = models.TimeField("ميعاد الحضور", default="10:00")
     shift_end = models.TimeField("ميعاد الانصراف", default="18:00")
     grace_minutes = models.PositiveIntegerField("سماح التأخير (دقيقة)", default=15)
@@ -1972,3 +2025,179 @@ class WebOrderItem(models.Model):
     class Meta:
         verbose_name = "صنف في طلب الموقع"
         verbose_name_plural = "أصناف طلبات الموقع"
+
+
+
+# ================================================================ المخازن
+class Warehouse(models.Model):
+    """مخزن: الرئيسي، ستوك المحل، مخزن المصنع، مخزن القماش.
+    رصيد الرئيسي = إجمالي الصنف (Variant.quantity) − أرصدة باقي المخازن، فأي حركة قديمة بتمشي عليه."""
+    MAIN, SHOP, FACTORY, FABRIC = "main", "shop", "factory", "fabric"
+    KINDS = [(MAIN, "المخزن الرئيسي"), (SHOP, "ستوك المحل"), (FACTORY, "مخزن المصنع"), (FABRIC, "مخزن قماش")]
+    name = models.CharField("اسم المخزن", max_length=80, unique=True)
+    kind = models.CharField("النوع", max_length=10, choices=KINDS)
+    is_active = models.BooleanField("شغال", default=True)
+
+    class Meta:
+        verbose_name = "مخزن"
+        verbose_name_plural = "المخازن"
+        ordering = ["id"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def is_main(self):
+        return self.kind == self.MAIN
+
+    @classmethod
+    def main(cls):
+        return cls.objects.filter(kind=cls.MAIN).order_by("id").first()
+
+    @classmethod
+    def shop(cls):
+        return cls.objects.filter(kind=cls.SHOP, is_active=True).order_by("id").first()
+
+
+class StockLevel(models.Model):
+    """رصيد صنف في مخزن غير الرئيسي (الرئيسي بيتحسب)"""
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.CASCADE, related_name="levels", verbose_name="المخزن")
+    variant = models.ForeignKey(Variant, on_delete=models.CASCADE, related_name="levels", verbose_name="الصنف")
+    quantity = models.IntegerField("الكمية", default=0)
+
+    class Meta:
+        unique_together = ("warehouse", "variant")
+        verbose_name = "رصيد مخزن"
+        verbose_name_plural = "أرصدة المخازن"
+
+    def __str__(self):
+        return f"{self.warehouse} — {self.variant}: {self.quantity}"
+
+    @classmethod
+    def add(cls, warehouse, variant_id, qty):
+        if warehouse is None or warehouse.is_main or not qty:
+            return
+        lvl, _ = cls.objects.select_for_update().get_or_create(warehouse=warehouse, variant_id=variant_id)
+        lvl.quantity += qty
+        if lvl.quantity < 0:
+            raise ValidationError(f"رصيد {lvl.variant} في {warehouse} مش كفاية")
+        lvl.save(update_fields=["quantity"])
+
+
+def other_levels(variant_ids=None):
+    """{variant_id: مجموع أرصدته في المخازن غير الرئيسي}"""
+    qs = StockLevel.objects.exclude(warehouse__kind=Warehouse.MAIN)
+    if variant_ids is not None:
+        qs = qs.filter(variant_id__in=list(variant_ids))
+    out = {}
+    for vid, q in qs.values_list("variant_id").annotate(s=Sum("quantity")):
+        out[vid] = q
+    return out
+
+
+def level_map(warehouse, variant_ids=None):
+    """{variant_id: رصيده في المخزن ده} — للرئيسي بيتحسب"""
+    if warehouse is None:
+        return {}
+    if warehouse.is_main:
+        qs = Variant.objects.all()
+        if variant_ids is not None:
+            qs = qs.filter(pk__in=list(variant_ids))
+        others = other_levels(variant_ids)
+        return {pk: q - others.get(pk, 0) for pk, q in qs.values_list("pk", "quantity")}
+    qs = StockLevel.objects.filter(warehouse=warehouse)
+    if variant_ids is not None:
+        qs = qs.filter(variant_id__in=list(variant_ids))
+    return dict(qs.values_list("variant_id", "quantity"))
+
+
+def shop_reserved(variant_ids=None, exclude_invoice=None):
+    """القطع اللي في ستوك المحل محجوزة لفواتير جاهزة للتسليم: {variant_id: عدد}"""
+    qs = SaleItem.objects.filter(invoice__fulfillment__in=["ready", "delivering"], invoice__is_confirmed=False)
+    if variant_ids is not None:
+        qs = qs.filter(variant_id__in=list(variant_ids))
+    if exclude_invoice is not None:
+        qs = qs.exclude(invoice=exclude_invoice)
+    return dict(qs.values_list("variant_id").annotate(s=Sum("quantity")))
+
+
+def shop_available(variant_ids=None, exclude_invoice=None):
+    shop = Warehouse.shop()
+    lv = level_map(shop, variant_ids) if shop else {}
+    res = shop_reserved(variant_ids, exclude_invoice)
+    return {vid: q - res.get(vid, 0) for vid, q in lv.items()}
+
+
+class StockTransfer(models.Model):
+    """إذن صرف: نقل رصيد من مخزن لمخزن. الكمية بتتنقل وقت "تأكيد الصرف"، والمستلم بيعلّم إنه استلم."""
+    DRAFT, SENT = "draft", "sent"
+    STATUSES = [(DRAFT, "مسودة"), (SENT, "اتصرف")]
+    date = models.DateField("التاريخ", default=timezone.localdate)
+    from_warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="out_transfers",
+                                       verbose_name="من مخزن")
+    to_warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="in_transfers",
+                                     verbose_name="المستلم (إلى مخزن)")
+    notes = models.CharField("ملاحظات", max_length=200, blank=True)
+    status = models.CharField("الحالة", max_length=6, choices=STATUSES, default=DRAFT, editable=False)
+    sale_invoice = models.ForeignKey(SaleInvoice, on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name="transfers", editable=False, verbose_name="لفاتورة بيع")
+    received = models.BooleanField("استلمت", default=False, editable=False)
+    received_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="+", editable=False, verbose_name="استلمها")
+    received_at = models.DateTimeField("وقت الاستلام", null=True, blank=True, editable=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+", editable=False, verbose_name="عملها")
+
+    class Meta:
+        verbose_name = "إذن صرف"
+        verbose_name_plural = "أذونات الصرف"
+        ordering = ["-date", "-id"]
+
+    def __str__(self):
+        return f"إذن صرف #{self.pk}: {self.from_warehouse} ← {self.to_warehouse}"
+
+    @property
+    def pieces(self):
+        return sum((i.quantity for i in self.items.all()), 0)
+
+    @transaction.atomic
+    def send(self):
+        """تأكيد الصرف: الكمية بتخرج من المخزن وتدخل المستلم"""
+        if self.status == self.SENT:
+            raise ValidationError("الإذن ده اتصرف قبل كده")
+        if self.from_warehouse_id == self.to_warehouse_id:
+            raise ValidationError("المخزن اللي بيصرف هو نفس المستلم")
+        items = list(self.items.select_related("variant"))
+        if not items:
+            raise ValidationError("الإذن من غير أصناف")
+        need = {}
+        for it in items:
+            need[it.variant_id] = need.get(it.variant_id, 0) + it.quantity
+        Variant.objects.select_for_update().filter(pk__in=need).count()
+        have = level_map(self.from_warehouse, need)
+        if self.from_warehouse.kind == Warehouse.SHOP:
+            res = shop_reserved(need)
+            have = {k: q - res.get(k, 0) for k, q in have.items()}
+        for vid, q in need.items():
+            if have.get(vid, 0) < q:
+                v = next(i.variant for i in items if i.variant_id == vid)
+                raise ValidationError(f"رصيد {v} في {self.from_warehouse} {have.get(vid, 0)} بس (المطلوب {q})")
+        for vid, q in need.items():
+            StockLevel.add(self.from_warehouse, vid, -q)
+            StockLevel.add(self.to_warehouse, vid, q)
+        self.status = self.SENT
+        self.save(update_fields=["status"])
+
+
+class StockTransferItem(models.Model):
+    transfer = models.ForeignKey(StockTransfer, on_delete=models.CASCADE, related_name="items")
+    variant = models.ForeignKey(Variant, on_delete=models.PROTECT, verbose_name="الصنف")
+    quantity = models.PositiveIntegerField("الكمية")
+    ready = models.BooleanField("اتجهز", default=False)
+
+    class Meta:
+        verbose_name = "بند إذن صرف"
+        verbose_name_plural = "بنود أذونات الصرف"
+
+    def __str__(self):
+        return f"{self.variant} × {self.quantity}"

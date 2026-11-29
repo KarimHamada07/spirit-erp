@@ -31,11 +31,12 @@ from trade.treasury_views import (commissions_view, daily_close_view,
                                   treasury, treasury_action)
 from trade.data_views import data_center, data_confirm, data_file, data_preview, data_upload
 from trade.debt_views import debt_followup_add, debts
-from trade.supplier_views import supplier_statement_page, supplier_statement_view, suppliers
+from trade.supplier_views import (purchase_return_print, supplier_statement_page, supplier_statement_view,
+                                  suppliers)
 from trade.employee_views import (employee_detail, employee_statement_file, employee_txn_add, employees,
                                   leave_request, leave_review, leaves, my_statement, payroll, payroll_approve)
-from trade.mission_views import (mission_photo, mission_point, mission_start, missions_report,
-                                 my_missions)
+from trade.mission_views import (mission_approvals, mission_photo, mission_point, mission_request, mission_start,
+                                 missions_report, my_missions)
 from trade.stock_count_views import (reorder, reorder_create, stock_count_action, stock_count_detail,
                                      stock_count_set, stock_counts)
 from trade.views import dashboard
@@ -93,6 +94,8 @@ urlpatterns = [
     path("attendance/<int:pk>/photo/", attendance_photo, name="attendance_photo"),
     path("missions/", my_missions, name="my_missions"),
     path("missions/start/", mission_start, name="mission_start"),
+    path("missions/request/", mission_request, name="mission_request"),
+    path("missions/approvals/", mission_approvals, name="mission_approvals"),
     path("missions/<int:pk>/point/", mission_point, name="mission_point"),
     path("missions/report/", missions_report, name="missions_report"),
     path("missions/photo/<int:pk>/", mission_photo, name="mission_photo"),
@@ -130,6 +133,9 @@ urlpatterns = [
     path("barcode/labels/", barcode_views.barcode_labels, name="barcode_labels"),
     path("stock/dispatch/", dispatch_views.dispatch_list, name="dispatch_list"),
     path("stock/dispatch/print/", dispatch_views.dispatch_print, name="dispatch_print"),
+    path("stock/dispatch/<int:pk>/action/", dispatch_views.dispatch_action, name="dispatch_action"),
+    path("stock/requests/", dispatch_views.prep_requests, name="prep_requests"),
+    path("sales/deliveries/", dispatch_views.deliveries, name="deliveries"),
     path("scan/", barcode_views.scan_open, name="scan_open"),
     path("coding/item/<int:pk>/", coding_views.code_item, name="code_item_edit"),
     path("sales/approvals/", sale_approvals, name="sale_approvals"),
@@ -149,6 +155,7 @@ urlpatterns = [
     path("suppliers/", suppliers, name="suppliers"),
     path("suppliers/<int:pk>/statement/<str:fmt>/", supplier_statement_view, name="supplier_statement"),
     path("suppliers/statement/", supplier_statement_page, name="supplier_statement_page"),
+    path("suppliers/returns/<int:pk>/print/", purchase_return_print, name="purchase_return_print"),
     path("treasury/", treasury, name="treasury"),
     path("treasury/action/", treasury_action, name="treasury_action"),
     path("treasury/daily/", daily_close_view, name="daily_close"),

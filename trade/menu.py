@@ -27,9 +27,10 @@ MENU = [
         ("ملصقات الباركود", "barcode_labels", "fas fa-tags", "trade.view_clothingmodel"),
     ]),
     ("البيع", [
-        ("نقطة البيع", "pos", "fas fa-cash-register", "trade.add_saleinvoice"),
+        ("بيع سريع", "pos", "fas fa-cash-register", "trade.add_saleinvoice"),
         ("فواتير البيع", "admin:trade.saleinvoice", "fas fa-file-invoice-dollar", "trade.view_saleinvoice"),
         ("فواتير مستنية موافقة", "sale_approvals", "fas fa-stamp", "trade.approve_saleinvoice"),
+        ("فواتير من المخزن", "deliveries", "fas fa-truck-ramp-box", "trade.add_saleinvoice"),
         ("الأونلاين", "online_list", "fas fa-truck-fast", "trade.view_onlineorder"),
         ("مرتجعات العملاء", "admin:trade.salereturn", "fas fa-rotate-left", "trade.view_salereturn"),
     ]),
@@ -45,7 +46,9 @@ MENU = [
     ]),
     ("المخزون", [
         ("المخزون", "inventory", "fas fa-boxes-stacked", "trade.view_variant"),
-        ("إذن صرف", "dispatch_list", "fas fa-dolly-flatbed", "trade.view_variant"),
+        ("إذن صرف", "dispatch_list", "fas fa-dolly-flatbed", "trade.view_stocktransfer"),
+        ("طلبات الصرف", "prep_requests", "fas fa-boxes-packing", "trade.prepare_saleinvoice"),
+        ("المخازن", "admin:trade.warehouse", "fas fa-warehouse", "trade.view_warehouse"),
         ("الجرد", "stock_counts", "fas fa-clipboard-list", "trade.view_stockcount"),
         ("اقتراحات الطلب", "reorder", "fas fa-cart-flatbed", "trade.view_purchaseinvoice"),
         ("الموديلات", "admin:trade.clothingmodel", "fas fa-shirt", "trade.view_clothingmodel"),
@@ -84,6 +87,7 @@ MENU = [
         ("الموظفين والمرتبات", "employees", "fas fa-people-group", "trade.view_employeetxn"),
         ("الحضور والانصراف", "attendance_report", "fas fa-user-clock", "trade.view_attendance"),
         ("المأموريات", "missions_report", "fas fa-route", "trade.view_mission"),
+        ("موافقات المأموريات", "mission_approvals", "fas fa-calendar-check", "trade.approve_mission"),
     ]),
 ]
 

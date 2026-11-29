@@ -1,0 +1,14 @@
+{% extends "admin/change_form.html" %}
+{% load static %}
+{% block extrajs %}{{ block.super }}
+{% include "admin/trade/_item_rows_css.html" %}
+{{ item_data|json_script:"item-data" }}
+<script src="{% static 'trade/js/item_rows.js' %}"></script>
+<script>
+(function () {
+  var DATA = JSON.parse(document.getElementById("item-data").textContent);
+  ItemRows({models: function () { return DATA.models; }, priceInput: true});
+  {% if print_url %}addPrintButton("{{ print_url }}", "اطبع إذن مرتجع المورد");{% endif %}
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "admin/base.html" %}
+{% block content_title %}موافقات المأموريات{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+{% block content %}
+<div class="card"><div class="card-header"><h3 class="card-title">مستنية موافقتك ({{ pending|length }})</h3></div>
+<div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0">
+  <thead><tr><th>الموظف</th><th>التاريخ</th><th>النوع</th><th>المكان</th><th>من</th><th>إلى</th><th>الغرض</th><th>الرد</th></tr></thead>
+  <tbody>{% for m in pending %}<tr>
+    <td>{{ m.user.get_full_name|default:m.user.username }}</td><td>{{ m.mission_date|date:"d/m/Y" }}</td><td>{{ m.get_kind_display }}</td>
+    <td>{{ m.destination }}</td><td>{{ m.time_from|time:"H:i" }}</td><td>{{ m.time_to|time:"H:i" }}</td><td>{{ m.purpose }}</td>
+    <td>{% if m.user_id == request.user.pk %}<span class="text-muted">طلبك (حد تاني يوافق)</span>{% else %}
+      <form method="post" class="d-flex flex-wrap" style="gap:6px">{% csrf_token %}<input type="hidden" name="mission" value="{{ m.pk }}">
+        <input name="note" class="form-control form-control-sm" style="width:150px" placeholder="ملاحظة (اختياري)">
+        <button name="decision" value="approve" class="btn btn-sm btn-success" data-tip="وافق، والموظف يقدر يبدأ المأمورية">وافق</button>
+        <button name="decision" value="reject" class="btn btn-sm btn-outline-danger" data-tip="ارفض الطلب">ارفض</button></form>{% endif %}</td>
+  </tr>{% empty %}<tr><td colspan="8" class="text-muted p-3">مفيش طلبات مستنية.</td></tr>{% endfor %}</tbody>
+</table></div></div></div>
+{% if recent %}<div class="card"><div class="card-header"><h3 class="card-title">آخر الردود</h3></div>
+<div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0">
+  <thead><tr><th>الموظف</th><th>التاريخ</th><th>النوع</th><th>المكان</th><th>الرد</th><th>مين</th></tr></thead>
+  <tbody>{% for m in recent %}<tr><td>{{ m.user.get_full_name|default:m.user.username }}</td><td>{{ m.mission_date|date:"d/m/Y" }}</td>
+    <td>{{ m.get_kind_display }}</td><td>{{ m.destination }}</td><td>{{ m.get_approval_display }}</td>
+    <td>{{ m.decided_by.get_full_name|default:m.decided_by.username|default:"—" }}</td></tr>{% endfor %}</tbody>
+</table></div></div></div>{% endif %}
+{% endblock %}

@@ -70,7 +70,8 @@ class SupplierMenuTests(TestCase):
         for name in ("فواتير التوريد", "مرتجع مورد", "كشف حساب مورد"):
             self.assertIn(name, nav)
         r = boss.get(reverse("supplier_statement_page"), {"supplier": s.pk})
-        self.assertContains(r, "كشف حساب مورد: مصنع التجربة")
+        self.assertContains(r, "مصنع التجربة")
+        self.assertContains(r, "إجمالي المديونية")
         self.assertContains(r, f"/suppliers/{s.pk}/statement/pdf/")
         r = boss.get(reverse("admin:trade_purchaseinvoice_changelist"), {"status": "pending"})
         self.assertContains(r, "مستنية تأكيد الاستلام")

@@ -105,8 +105,27 @@ def customer_detail(request, pk):
         "boxes": CashBox.objects.filter(is_active=True).exclude(method="shipping"),
         "sellers": Seller.objects.filter(is_active=True).order_by("name"),
         "can_change_seller": request.user.has_perm("trade.change_customer_seller"),
+        "totals": _statement_totals(customer),
+        "profit": _customer_profit(customer) if (request.user.is_superuser
+                                                  or request.user.has_perm("trade.view_expense")) else None,
     }
     return render(request, "trade/customer_detail.html", context)
+
+
+def _statement_totals(customer):
+    """إجماليات كشف الحساب من أول التعامل: الفواتير، المرتجعات، الدفعات، المستحق"""
+    from .statements import customer_statement, statement_table
+    _rows, t = statement_table(customer_statement(customer))
+    return t
+
+
+def _customer_profit(customer):
+    """ربحك من العميل من أول التعامل (نفس حساب صفحة ربحية التجار)"""
+    from datetime import date
+    from .profit import customer_profitability
+    data = customer_profitability(date(2000, 1, 1), timezone.localdate(), customer=customer)
+    return next((r for r in data["rows"] if r["customer"] and r["customer"].pk == customer.pk),
+                {"profit": Decimal("0"), "margin": None})
 
 
 STATEMENT_SALT = "statement-share"

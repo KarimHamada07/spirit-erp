@@ -1,0 +1,42 @@
+{% load static humanize %}<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>مرتجع مورد #{{ ret.pk }}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+  {% include "trade/_doc_style.html" %}
+</head>
+<body>
+  {% include "trade/_print_bar.html" with default_size="a5" print_kind="purchase-return" %}
+  <div class="sheet">
+    {% if not ret.is_confirmed %}<div class="stamp">مسودة</div>{% endif %}
+    <div class="brand">
+      <img src="{% static 'trade/img/invoice_logo.png' %}" alt="" onerror="this.style.display='none'">
+      <div class="shop">{{ shop_name }}</div>
+      <div class="no">رقم المرتجع<br><b style="font-size:16px;color:#000">#{{ ret.pk }}</b></div>
+    </div>
+    <div class="doc-title"><span>مرتجع مورد</span></div>
+    <div class="info">
+      <div>التاريخ: <b>{{ ret.date|date:"d/m/Y" }}</b></div>
+      <div>المورد: <b>{{ ret.supplier.name }}</b></div>
+      {% if ret.supplier.phone %}<div>الموبايل: <span dir="ltr">{{ ret.supplier.phone }}</span></div>{% endif %}
+      {% if ret.reason %}<div>السبب: {{ ret.reason }}</div>{% endif %}
+    </div>
+    <table class="items">
+      <thead><tr><th class="c-code">كود الصنف</th><th>اسم الصنف</th><th class="c-cat">التصنيف</th><th>اللون</th><th>المقاس</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
+      <tbody>{% for r in rows %}<tr><td class="c-code">{{ r.code }}</td><td>{{ r.name }}</td><td class="c-cat">{{ r.category|default:"—" }}</td>
+        <td>{{ r.color|default:"—" }}</td><td>{{ r.size }}</td><td>{{ r.qty }}</td>
+        <td class="num">{{ r.price|floatformat:2|intcomma }}</td><td class="num">{{ r.total|floatformat:2|intcomma }}</td></tr>{% endfor %}</tbody>
+    </table>
+    <div class="bottom"><div class="totals">
+      <div><span>إجمالي القطع</span><b>{{ pieces }}</b></div>
+      <div class="net"><span>إجمالي المرتجع</span><span class="num">{{ total|floatformat:2|intcomma }}</span></div>
+    </div></div>
+    <div class="sign" style="display:flex;justify-content:space-between;margin-top:28px;font-size:13.5px">
+      <div style="width:45%;border-top:1px solid #000;padding-top:4px;text-align:center">أمين المخزن</div>
+      <div style="width:45%;border-top:1px solid #000;padding-top:4px;text-align:center">مندوب المورد</div>
+    </div>
+  </div>
+</body>
+</html>

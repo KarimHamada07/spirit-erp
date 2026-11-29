@@ -257,7 +257,7 @@ class MenuTests(Base):
         c = Client()
         c.force_login(sales)
         page = c.get(reverse("dashboard")).content.decode()
-        self.assertIn("نقطة البيع", page)
+        self.assertIn("بيع سريع", page)
         nav = page.split('id="jazzy-navigation"')[1].split("</ul>")[0]
         for hidden in ("التقارير", "الإنتاج", "سجل المراجعة", "مديونيات العملاء"):
             self.assertNotIn(hidden, nav)

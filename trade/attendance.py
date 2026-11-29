@@ -61,10 +61,16 @@ def parse_location(lat, lng, accuracy):
     return lat.quantize(Decimal("0.000001")), lng.quantize(Decimal("0.000001")), int(accuracy)
 
 
-def nearest_workplace(lat, lng):
-    from .models import Workplace
+def nearest_workplace(lat, lng, user=None):
+    """أقرب مكان شغل. لو الموظف ليه "مكان البصمة" في ملفه، بيتقاس عليه هو بس (المكتب أو المحل)."""
+    from .models import EmployeeProfile, Workplace
+    places = Workplace.objects.filter(is_active=True)
+    if user is not None:
+        prof = EmployeeProfile.objects.filter(user=user).select_related("workplace").first()
+        if prof and prof.workplace_id:
+            places = [prof.workplace]
     best = None
-    for w in Workplace.objects.filter(is_active=True):
+    for w in places:
         d = distance_m(lat, lng, w.latitude, w.longitude)
         if best is None or d < best[1]:
             best = (w, d)

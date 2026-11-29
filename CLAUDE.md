@@ -86,7 +86,17 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
   `approve_leaverequest`؛ `employee_views.leave_approver_qs`). اعتماد المرتبات `add_employeetxn` (مدير الحسابات/الأدمن).
   `EmployeeProfile.start_date`: اللي قبله مش غياب.
 - المأموريات: `mission_views.py` (بداية/وصول/نهاية باللوكيشن، وخط السير على خريطة جوجل).
-- إذن الصرف: `dispatch_views.py` (فواتير البيع المؤكدة في يوم ← ورقة للمخزن بالأصناف من غير أسعار؛ مش بيحرّك المخزون).
+- المرتجعات في لوحة الإدارة: `return_admin.py` (بنود بكود الصنف زي فاتورة البيع وبـ `static/trade/js/item_rows.js`؛ مرتجع المورد
+  بسعر التكلفة، ومرتجع العميل: تختار العميل ← فواتيره، والسعر من الفاتورة بعد نصيبه من الخصم). طباعة مرتجع المورد
+  `supplier_views.purchase_return_print`. الكشوف بالأعمدة `statements.statement_table` (PDF/Excel/الشاشة).
+- المأموريات: طلب (تاريخ/نوع/مكان/من-إلى) ← موافقة `approve_mission` (`mission_approvals`) ← بداية وتتبع. مكان بصمة الموظف
+  `EmployeeProfile.workplace` (لو متحدد البصمة بتتقاس عليه بس)، وأماكن الشغل بتتضاف "من مكاني الحالي".
+- المخازن (`Warehouse`: رئيسي/ستوك المحل/مصنع/قماش): رصيد الرئيسي = `Variant.quantity` − أرصدة باقي المخازن (`StockLevel`)،
+  فأي حركة قديمة (توريد من غير مخزن، أونلاين، جرد، مرتجعات) بتمشي على الرئيسي. `level_map`/`shop_available`/`shop_reserved`.
+  إذن الصرف `StockTransfer.send()` بينقل الرصيد (لوحة الإدارة للإضافة، و`dispatch_views` للقايمة والطباعة و✓ استلمت).
+  فاتورة التوريد ليها `warehouse`. فاتورة البيع `source`: `stock` (من ستوك المحل، بتتأكد على طول) أو `warehouse`
+  (`fulfillment.py`: طلب صرف ← المخزن يجهّز في `prep_requests` ← الكمية تتنقل للستوك محجوزة للفاتورة ← السيلز
+  "جاري التسليم"/"تم التسليم" في `deliveries` ← `confirm()` + الفلوس). فاضي = الرئيسي (القديم).
   مرتجع العميل في لوحة الإدارة بينبّه لو فاتورة البيع عليها خصم (`admin.invoice_discount_note`).
 - الجرد واقتراحات الطلب: `stock_count_views.py` (`StockCount.apply` بصلاحية `apply_stockcount`).
 - المبيعات: `SaleInvoice.channel` (قطاعي/جملة/تسويق/أون لاين؛ الجملة بسعر الجملة والباقي قطاعي)، `delivery`،

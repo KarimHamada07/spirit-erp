@@ -313,3 +313,12 @@ html #jazzy-sidebar .erp-pins > ul { padding: 0; }
   body.erp-fab-open::after { content: ""; position: fixed; inset: 0; background: rgba(0,0,0,.25); z-index: 1039; }
 }
 @media print { #erp-fab, #erp-fab-sheet { display: none !important; } }
+
+/* ===== شريط التمرير في القايمة الجانبية: لونه ظاهر على الخلفية السودا ===== */
+html .main-sidebar .sidebar, html .main-sidebar .os-viewport, html .main-sidebar { scrollbar-width: thin; scrollbar-color: #fe0000 #2a2a2d; }
+html .main-sidebar ::-webkit-scrollbar { width: 9px; }
+html .main-sidebar ::-webkit-scrollbar-track { background: #2a2a2d; }
+html .main-sidebar ::-webkit-scrollbar-thumb { background: #fe0000; border-radius: 8px; border: 2px solid #2a2a2d; }
+html .main-sidebar ::-webkit-scrollbar-thumb:hover { background: #ff4d4d; }
+html .main-sidebar .os-scrollbar-handle { background: #fe0000 !important; opacity: 1 !important; }
+html .main-sidebar .os-scrollbar-track { background: #2a2a2d !important; }

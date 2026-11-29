@@ -1,0 +1,22 @@
+{% extends "admin/base.html" %}
+{% block content_title %}طلبات الصرف{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+{% block content %}
+{% for r in rows %}
+<form method="post" class="card mb-3">{% csrf_token %}<input type="hidden" name="invoice" value="{{ r.inv.pk }}">
+  <div class="card-header d-flex flex-wrap justify-content-between align-items-center" style="gap:8px">
+    <h3 class="card-title mb-0">فاتورة #{{ r.inv.pk }} — {{ r.inv.customer.name|default:"عميل نقدي" }}</h3>
+    <small class="text-muted">طلبها {{ r.inv.created_by.get_full_name|default:r.inv.created_by.username|default:"—" }} — {{ r.inv.date|date:"d/m/Y" }}</small>
+  </div>
+  <div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0">
+    <thead><tr><th style="width:70px">اتجهز</th><th>كود الصنف</th><th>اسم الصنف</th><th>اللون</th><th>المقاس</th><th>العدد</th></tr></thead>
+    <tbody>{% for it in r.items %}<tr>
+      <td>{% if it.ready %}<span class="text-success">✓</span>{% else %}<input type="checkbox" name="ready" value="{{ it.pk }}" style="width:20px;height:20px">{% endif %}</td>
+      <td>{{ it.variant.model.code }}</td><td>{{ it.variant.model.name }}</td><td>{{ it.variant.color|default:"—" }}</td><td>{{ it.variant.size }}</td><td><b>{{ it.quantity }}</b></td>
+    </tr>{% endfor %}</tbody>
+  </table></div></div>
+  <div class="card-footer"><button class="btn btn-primary" data-tip="يسجل الأصناف اللي علّمت عليها جاهزة. لما الكل يجهز، الكمية بتخرج من المخزن وتتحط في ستوك المحل باسم الفاتورة ويتبعت للسيلز">
+    <i class="fas fa-check"></i> تأكيد الجاهز</button></div>
+</form>
+{% empty %}<div class="card"><div class="card-body text-muted">مفيش طلبات صرف مستنية تجهيز.</div></div>{% endfor %}
+{% endblock %}

@@ -1,6 +1,46 @@
 {% extends "admin/change_form.html" %}
+{% load static %}
 {% block extrajs %}{{ block.super }}
+{% include "admin/trade/_item_rows_css.html" %}
 {{ discount_notes|json_script:"discount-notes" }}
+{{ item_data|json_script:"item-data" }}
+<script src="{% static 'trade/js/item_rows.js' %}"></script>
+<script>
+(function () {
+  var DATA = JSON.parse(document.getElementById("item-data").textContent);
+  function inv() { var s = document.getElementById("id_invoice"); return s ? s.value : ""; }
+  var rows = ItemRows({models: function () { return DATA.items[inv()] || {}; }, priceInput: false,
+                       stockLabel: "ينفع يرجع: "});
+  // العميل ← فواتيره بس
+  var invOpts = null;
+  function filterInvoices() {
+    var c = document.getElementById("id_customer"), s = document.getElementById("id_invoice");
+    if (!c || !s) return;
+    if (!invOpts) invOpts = Array.prototype.map.call(s.options, function (o) { return [o.value, o.textContent]; });
+    var cur = s.value; s.innerHTML = "";
+    invOpts.forEach(function (o) {
+      if (o[0] && c.value && String(DATA.invoices[o[0]]) !== c.value) return;
+      var el = document.createElement("option"); el.value = o[0]; el.textContent = o[1];
+      if (o[0] === cur) el.selected = true; s.appendChild(el);
+    });
+    if (window.jQuery && window.jQuery(s).data("select2")) window.jQuery(s).trigger("change.select2");
+  }
+  function onInvoice() {
+    var c = document.getElementById("id_customer"), id = inv();
+    if (c && id && DATA.invoices[id] !== undefined && !c.value) {
+      c.value = String(DATA.invoices[id] || "");
+      if (window.jQuery && window.jQuery(c).data("select2")) window.jQuery(c).trigger("change.select2");
+    }
+    rows.refresh();
+  }
+  if (window.jQuery) {
+    window.jQuery(document).on("change", "#id_customer", filterInvoices);
+    window.jQuery(document).on("change", "#id_invoice", onInvoice);
+    window.jQuery(function () { setTimeout(filterInvoices, 80); });
+  }
+  {% if print_url %}addPrintButton("{{ print_url }}", "اطبع إذن مرتجع العميل");{% endif %}
+})();
+</script>
 <script>
 // تنبيه أول ما تختار فاتورة بيع عليها خصم
 (function () {

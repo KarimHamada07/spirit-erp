@@ -52,6 +52,7 @@ def stock_count_detail(request, pk):
         **admin.site.each_context(request), "title": c.name, "count": c, "variants": data,
         "editable": c.status == StockCount.DRAFT and request.user.has_perm("trade.change_stockcount"),
         "can_apply": request.user.has_perm("trade.apply_stockcount"),
+        "can_delete": c.status != StockCount.APPLIED and request.user.has_perm("trade.delete_stockcount"),
         "applied_lines": _applied(c)})
 
 
@@ -102,6 +103,16 @@ def stock_count_action(request, pk):
         log_event(f"📋 اتطبق {c.name}: {c.lines.count()} صنف — الفرق {sign}{qty} قطعة "
                   f"(قيمته بالتكلفة {fmt(value)})")
         messages.success(request, f"اتطبق الجرد: الفرق {sign}{qty} قطعة بقيمة {fmt(value)}")
+    elif action == "delete":
+        _need(request, "trade.delete_stockcount")
+        if c.status == StockCount.APPLIED:
+            messages.error(request, "الجرد ده اتطبق على المخزون ومينفعش يتمسح (المسح مش هيرجّع الكميات)")
+            return redirect("stock_count_detail", pk=pk)
+        name = c.name
+        c.delete()
+        log_event(f"🗑️ اتمسح الجرد: {name}")
+        messages.success(request, f"اتمسح الجرد {name}")
+        return redirect("stock_counts")
     elif action == "cancel":
         _need(request, "trade.change_stockcount")
         if c.status == StockCount.DRAFT:

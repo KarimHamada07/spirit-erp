@@ -64,24 +64,31 @@ _WEB_ORDERS = ["view_weborder", "change_weborder", "view_weborderitem"]
 _WEB_PRODUCTS = ["view_productimage", "add_productimage", "change_productimage", "delete_productimage",
                  "view_shippingzone", "view_heroslide", "add_heroslide", "change_heroslide", "delete_heroslide"]
 
+# المخازن وأذونات الصرف (نقل رصيد بين المخازن)
+_TRANSFERS = ["view_warehouse", "view_stocklevel", "view_stocktransfer", "add_stocktransfer", "change_stocktransfer",
+              "view_stocktransferitem", "add_stocktransferitem", "change_stocktransferitem",
+              "delete_stocktransferitem"]
+
 # مصفوفة الصلاحيات: كل دور وقائمة أكواد الصلاحيات (app trade)
 ROLE_PERMISSIONS = {
     ROLE_ACCOUNTANT: _CUSTOMERS + _PAYMENTS + _DEBT_FOLLOWUP + _CUSTODY + _EXPENSES + _SALES
+    + ["view_warehouse", "view_stocklevel", "view_stocktransfer", "view_stocktransferitem"]
     + _PURCHASE + _ONLINE + ["view_activitylog"]
     + ["view_clothingmodel", "view_variant"]
     + _TREASURY_READ + _TREASURY_ACT + _RETURNS_SALE + _RETURNS_PURCHASE + _PRODUCTION_READ
     + _HR_READ + ["view_stockcount", "view_stockcountline"] + _WEB_ORDERS + ["view_productimage"]
     + ["approve_custodyclearance", "change_custodyclearance", "view_custodyclearance"],
 
-    ROLE_WAREHOUSE_MANAGER: _STOCK_READ + _STOCK_WRITE + _PURCHASE + _ONLINE
+    ROLE_WAREHOUSE_MANAGER: _STOCK_READ + _STOCK_WRITE + _PURCHASE + _ONLINE + _TRANSFERS + ["prepare_saleinvoice"]
     + ["view_activitylog"] + _RETURNS_PURCHASE + _PRODUCTION + _STOCKCOUNT + _WEB_ORDERS + _WEB_PRODUCTS,
 
     ROLE_SALES: _STOCK_READ + _CUSTOMERS + _PAYMENTS + _SALES + _ONLINE
+    + ["view_stocktransfer", "view_stocktransferitem", "change_stocktransfer", "view_warehouse"]
     + ["add_onlineorder", "view_onlineorder", "change_onlineorder"]
     + ["view_cashbox", "view_seller"] + _WEB_ORDERS
     + ["view_salereturn", "add_salereturn", "view_salereturnitem", "add_salereturnitem"],   # مرتجع من نقطة البيع
 
-    ROLE_WAREHOUSE_EMPLOYEE: _STOCKCOUNT + ["view_clothingmodel", "view_variant",
+    ROLE_WAREHOUSE_EMPLOYEE: _STOCKCOUNT + _TRANSFERS + ["prepare_saleinvoice"] + ["view_clothingmodel", "view_variant",
                               "view_purchaseinvoice", "view_onlineorder",
                               "change_onlineorder", "view_onlineorderitem"],
 
