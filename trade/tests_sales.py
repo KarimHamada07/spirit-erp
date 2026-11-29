@@ -516,3 +516,21 @@ class WarehouseTests(SalesBase):
         PurchaseItem.objects.create(invoice=pi, variant=self.v, quantity=4, unit_cost=D("150"))
         pi.confirm()
         self.assertEqual(self.levels(), (50, 4))
+
+
+class NoCreatorPagesTests(SalesBase):
+    def test_pages_work_when_invoice_has_no_creator(self):
+        """فواتير قديمة/من لوحة الإدارة من غير "عملها": الصفحات ما تقعش"""
+        from trade.fulfillment import open_request
+        from trade.models import SaleInvoice, SaleItem
+        inv = SaleInvoice.objects.create(date=timezone.localdate(), customer=self.cust, seller=self.seller)
+        SaleItem.objects.create(invoice=inv, variant=self.v, quantity=1, unit_price=D("500"))
+        open_request(inv)
+        self.assertIsNone(inv.created_by)
+        _wu, wh = login("store", "مدير مخزن")
+        page = wh.get(reverse("prep_requests"))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "طلبها —")
+        self.assertEqual(self.boss.get(reverse("dispatch_list")).status_code, 200)
+        self.assertEqual(self.boss.get(reverse("deliveries")).status_code, 200)
+        self.assertEqual(self.boss.get(reverse("mission_approvals")).status_code, 200)
