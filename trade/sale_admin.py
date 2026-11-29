@@ -144,6 +144,10 @@ class SaleItemFormSet(BaseInlineFormSet):
             return
         channel = getattr(inv, "channel", "") or "retail"
         need = {}
+        from .pos_views import SOURCE_NAMES, _available_for
+        ids = [f.instance.variant_id for f in self.forms if getattr(f, "cleaned_data", None) and f.instance.variant_id]
+        avail = _available_for(getattr(inv, "source", ""), ids)
+        where = SOURCE_NAMES.get(getattr(inv, "source", ""), "")
         for form in self.forms:
             if not hasattr(form, "cleaned_data") or not form.cleaned_data or form.cleaned_data.get("DELETE"):
                 continue
@@ -159,8 +163,9 @@ class SaleItemFormSet(BaseInlineFormSet):
                 form.add_error("unit_price", f"أقل سعر للصنف ده {floor:,.2f} (سعر فاتورة التوريد). ينفع تزوّد بس")
             qty = form.cleaned_data.get("quantity") or 0
             need[v.pk] = need.get(v.pk, 0) + qty
-            if need[v.pk] > v.quantity:
-                form.add_error("quantity", f"الرصيد {v.quantity} بس")
+            have = avail.get(v.pk, 0) if avail is not None else v.quantity
+            if need[v.pk] > have:
+                form.add_error("quantity", f"الرصيد {where} {max(have, 0)} بس")
 
 
 class SaleItemInline(admin.TabularInline):
@@ -255,6 +260,9 @@ def confirm_sales(modeladmin, request, queryset):
     from django.db import transaction
     from .treasury import record_sale_payments
     for inv in queryset:
+        if inv.source == "warehouse" and not inv.is_confirmed:
+            messages.error(request, f"{inv}: من المخزن — بتتأكد لما تتسلّم من \"فواتير من المخزن\"")
+            continue
         try:
             with transaction.atomic():
                 inv.confirm()
@@ -331,6 +339,7 @@ def make_admin(confirm_action):
 
         def get_readonly_fields(self, request, obj=None):
             ro = [] if request.user.has_perm("trade.change_invoice_date") else ["date"]
+            ro.append("fulfillment")
             if can_see_profit(request.user):
                 ro.append("profit_box")
             return ro
@@ -359,6 +368,9 @@ def make_admin(confirm_action):
                 inv.payment_type, inv.account_amount = "cash", Decimal("0")
                 inv.payment_plan = [{"box": box.pk, "name": box.name, "amount": str(total)}] if box else []
             inv.save(update_fields=["payment_type", "account_amount", "payment_plan"])
+            if inv.source == "warehouse" and inv.fulfillment in ("", "preparing"):
+                from .fulfillment import open_request
+                open_request(inv, request.user)              # طلب صرف للمخزن (بيتحدث لو البنود اتغيرت)
 
         def get_fields(self, request, obj=None):
             fields = [f for f in super().get_fields(request, obj)

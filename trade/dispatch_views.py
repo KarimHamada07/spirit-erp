@@ -1,60 +1,139 @@
-"""إذن الصرف: ورقة للمخزن بالأصناف اللي هتخرج لكل فاتورة بيع (من غير أسعار).
-فيها: التاريخ، العميل، كود الصنف، اسم الصنف، اللون، المقاس، الكمية. مش بتحرّك المخزون (الفاتورة هي اللي بتخصم)."""
-from datetime import date
+"""المخازن: إذن الصرف (نقل رصيد بين المخازن)، طلبات الصرف للمخزن، وفواتير التسليم للسيلز.
 
-from django.contrib import admin
+- إذن الصرف بيتعمل من لوحة الإدارة (بنود بكود الصنف)، وهنا القايمة والطباعة و"استلمت" للمستلم.
+- طلبات الصرف: فواتير البيع "من المخزن" اللي لسه بتتجهز (الكود والاسم واللون والعدد بس).
+- فواتير التسليم: السيلز بيدوس "جاري التسليم" و"تم التسليم" (الفلوس بتتسجل وقت التسليم).
+"""
+from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
-from django.core.exceptions import PermissionDenied
-from django.shortcuts import render
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
-from .models import SaleInvoice
+from . import fulfillment
+from .models import SaleInvoice, StockTransfer
+from .notify import log_event
 from .pos_views import SHOP_NAME
 
 
-def _allowed(user):
-    return user.has_perm("trade.view_variant") or user.has_perm("trade.view_saleinvoice")
+def _need(user, perm):
+    if not user.has_perm(perm):
+        raise PermissionDenied
 
 
-def _rows(inv):
-    rows = {}
-    for i in inv.items.select_related("variant__model").order_by("variant__model__code", "variant__color", "id"):
-        v = i.variant
-        key = (v.model.code, v.color, v.size)
-        r = rows.setdefault(key, {"code": v.model.code, "name": v.model.name, "color": v.color,
-                                  "size": v.size, "qty": 0})
-        r["qty"] += i.quantity
-    return list(rows.values())
+# ---------------------------------------------------------------- إذن الصرف
+@staff_member_required
+def dispatch_list(request):
+    _need(request.user, "trade.view_stocktransfer")
+    qs = (StockTransfer.objects.select_related("from_warehouse", "to_warehouse", "sale_invoice", "received_by",
+                                               "created_by")
+          .prefetch_related("items").order_by("-date", "-id"))
+    status = request.GET.get("status", "")
+    if status == "draft":
+        qs = qs.filter(status=StockTransfer.DRAFT)
+    elif status == "waiting":
+        qs = qs.filter(status=StockTransfer.SENT, received=False)
+    return render(request, "trade/dispatch_list.html", {
+        **admin.site.each_context(request), "title": "إذن صرف", "transfers": qs[:200], "status": status,
+        "can_add": request.user.has_perm("trade.add_stocktransfer"),
+        "can_send": request.user.has_perm("trade.change_stocktransfer")})
 
 
 @staff_member_required
-def dispatch_list(request):
-    if not _allowed(request.user):
-        raise PermissionDenied
+@require_POST
+def dispatch_action(request, pk):
+    """تأكيد الصرف (الكمية بتتنقل) أو "استلمت" (المستلم بيعلّم)"""
+    _need(request.user, "trade.change_stocktransfer")
+    tr = get_object_or_404(StockTransfer, pk=pk)
+    action = request.POST.get("action")
     try:
-        day = date.fromisoformat(request.GET.get("date", ""))
-    except ValueError:
-        day = timezone.localdate()
-    q = request.GET.get("q", "").strip()
-    qs = (SaleInvoice.objects.filter(is_confirmed=True, date=day).select_related("customer")
-          .prefetch_related("items").order_by("id"))
-    if q:
-        qs = qs.filter(customer__name__icontains=q) | qs.filter(pk=int(q) if q.isdigit() else 0)
-    invoices = list(qs)
-    return render(request, "trade/dispatch_list.html", {
-        **admin.site.each_context(request), "title": "إذن صرف", "invoices": invoices, "day": day, "q": q,
-        "ids": ",".join(str(i.pk) for i in invoices)})
+        if action == "send":
+            if tr.sale_invoice_id:
+                raise ValidationError("إذن الفاتورة بيتصرف من \"طلبات الصرف\" لما الأصناف تتجهز")
+            tr.send()
+            log_event(f"🚚 إذن صرف #{tr.pk}: {tr.from_warehouse} ← {tr.to_warehouse} ({tr.pieces} قطعة)",
+                      user=request.user)
+            messages.success(request, f"اتصرف إذن #{tr.pk} واتنقلت الكمية لـ {tr.to_warehouse}")
+        elif action == "receive":
+            if tr.status != StockTransfer.SENT:
+                raise ValidationError("الإذن لسه ما اتصرفش")
+            tr.received = request.POST.get("received") == "1"
+            tr.received_by = request.user if tr.received else None
+            tr.received_at = timezone.now() if tr.received else None
+            tr.save(update_fields=["received", "received_by", "received_at"])
+            if tr.received:
+                log_event(f"📥 استلام إذن صرف #{tr.pk} في {tr.to_warehouse}", user=request.user)
+            messages.success(request, f"إذن #{tr.pk}: " + ("اتسجل إنه استلم" if tr.received else "اتشال الاستلام"))
+    except ValidationError as e:
+        messages.error(request, " ".join(e.messages))
+    return redirect(request.POST.get("next") or "dispatch_list")
 
 
 @staff_member_required
 def dispatch_print(request):
-    """إذن صرف لفاتورة أو أكتر (?ids=1,2,3) — كل إذن في صفحة"""
-    if not _allowed(request.user):
-        raise PermissionDenied
+    """طباعة إذن صرف أو أكتر (?ids=1,2): كود الصنف، اسم الصنف، التصنيف، اللون، الكمية، المستلم"""
+    _need(request.user, "trade.view_stocktransfer")
     ids = [int(x) for x in request.GET.get("ids", "").split(",") if x.strip().isdigit()]
-    invoices = (SaleInvoice.objects.filter(pk__in=ids, is_confirmed=True).select_related("customer")
-                .order_by("id"))
-    notes = [{"inv": inv, "rows": _rows(inv)} for inv in invoices]
-    for n in notes:
-        n["pieces"] = sum(r["qty"] for r in n["rows"])
+    transfers = (StockTransfer.objects.filter(pk__in=ids)
+                 .select_related("from_warehouse", "to_warehouse", "sale_invoice__customer", "received_by")
+                 .prefetch_related("items__variant__model").order_by("id"))
+    notes = []
+    for tr in transfers:
+        rows = [{"code": i.variant.model.code, "name": i.variant.model.name,
+                 "category": i.variant.model.get_category_display(), "color": i.variant.color, "size": i.variant.size,
+                 "qty": i.quantity} for i in tr.items.all()]
+        notes.append({"tr": tr, "rows": rows, "pieces": sum(r["qty"] for r in rows)})
     return render(request, "trade/dispatch_print.html", {"notes": notes, "shop_name": SHOP_NAME})
+
+
+# ---------------------------------------------------------------- طلبات الصرف (المخزن)
+@staff_member_required
+def prep_requests(request):
+    _need(request.user, "trade.prepare_saleinvoice")
+    if request.method == "POST":
+        inv = get_object_or_404(SaleInvoice, pk=request.POST.get("invoice"))
+        ids = [int(x) for x in request.POST.getlist("ready") if x.isdigit()]
+        try:
+            done = fulfillment.mark_ready(inv, ids, request.user)
+            messages.success(request, f"فاتورة #{inv.pk}: " + ("كل الأصناف جاهزة واتحطت في ستوك المحل، واتبعت للسيلز"
+                                                                if done else "اتسجل الجاهز، ولسه فيه أصناف"))
+        except ValidationError as e:
+            messages.error(request, " ".join(e.messages))
+        return redirect("prep_requests")
+    invoices = (SaleInvoice.objects.filter(fulfillment="preparing", is_confirmed=False)
+                .select_related("customer", "created_by").order_by("id"))
+    rows = []
+    for inv in invoices:
+        tr = inv.transfers.filter(status=StockTransfer.DRAFT).prefetch_related("items__variant__model").first()
+        rows.append({"inv": inv, "items": list(tr.items.all()) if tr else []})
+    return render(request, "trade/prep_requests.html", {
+        **admin.site.each_context(request), "title": "طلبات الصرف", "rows": rows})
+
+
+# ---------------------------------------------------------------- فواتير من المخزن (السيلز)
+@staff_member_required
+def deliveries(request):
+    _need(request.user, "trade.add_saleinvoice")
+    if request.method == "POST":
+        inv = get_object_or_404(SaleInvoice, pk=request.POST.get("invoice"))
+        if inv.created_by_id != request.user.pk and not request.user.has_perm("trade.approve_saleinvoice"):
+            raise PermissionDenied
+        try:
+            if request.POST.get("action") == "delivering":
+                fulfillment.set_delivering(inv, request.user)
+                messages.success(request, f"فاتورة #{inv.pk}: جاري التسليم")
+            elif request.POST.get("action") == "delivered":
+                fulfillment.deliver(inv, request.user)
+                messages.success(request, f"فاتورة #{inv.pk}: تم التسليم واتسجلت الفلوس")
+        except ValidationError as e:
+            messages.error(request, " ".join(e.messages))
+        return redirect("deliveries")
+    qs = (SaleInvoice.objects.filter(source="warehouse")
+          .exclude(fulfillment="").select_related("customer", "created_by").order_by("-id"))
+    if not request.user.has_perm("trade.approve_saleinvoice"):
+        qs = qs.filter(created_by=request.user)
+    open_ = [i for i in qs if not i.is_confirmed]
+    done = [i for i in qs if i.is_confirmed][:20]
+    return render(request, "trade/deliveries.html", {
+        **admin.site.each_context(request), "title": "فواتير من المخزن", "open": open_, "done": done})

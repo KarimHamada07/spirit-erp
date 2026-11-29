@@ -1,0 +1,25 @@
+{% extends "admin/base.html" %}
+{% load humanize %}
+{% block content_title %}فواتير من المخزن{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+{% block content %}
+<div class="card"><div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0 align-middle">
+  <thead><tr><th>الفاتورة</th><th>العميل</th><th>الصافي</th><th>الحالة</th><th></th></tr></thead>
+  <tbody>{% for i in open %}<tr>
+    <td><a href="{% url 'sale_print' i.pk %}" target="_blank">#{{ i.pk }}</a> <small class="text-muted">{{ i.date|date:"d/m" }}</small></td>
+    <td>{{ i.customer.name|default:"عميل نقدي" }}</td><td>{{ i.total|floatformat:2|intcomma }}</td>
+    <td>{% if i.fulfillment == "preparing" %}<span class="badge badge-warning">جاري التجهيز</span>
+        {% elif i.fulfillment == "ready" %}<span class="badge badge-info">جاهزة في ستوك المحل</span>
+        {% else %}<span class="badge badge-primary">جاري التسليم</span>{% endif %}
+        {% if i.approval == "pending" %}<span class="badge badge-danger">مستنية موافقة</span>{% endif %}</td>
+    <td><form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="invoice" value="{{ i.pk }}">
+      {% if i.fulfillment == "ready" %}<button name="action" value="delivering" class="btn btn-sm btn-outline-primary" data-tip="البضاعة خرجت للعميل">جاري التسليم</button>{% endif %}
+      {% if i.fulfillment == "ready" or i.fulfillment == "delivering" %}<button name="action" value="delivered" class="btn btn-sm btn-success"
+         data-confirm="العميل استلم؟ الفاتورة هتتأكد والفلوس هتتسجل." data-tip="الفاتورة بتتأكد وبتخرج من ستوك المحل، والفلوس بتتسجل في الخزنة أو على حساب العميل">تم التسليم</button>{% endif %}
+    </form></td>
+  </tr>{% empty %}<tr><td colspan="5" class="text-muted p-3">مفيش فواتير من المخزن مفتوحة.</td></tr>{% endfor %}</tbody>
+</table></div></div></div>
+{% if done %}<div class="card"><div class="card-header"><h3 class="card-title">اتسلّمت</h3></div><div class="card-body p-0"><table class="table table-sm mb-0">
+  {% for i in done %}<tr><td><a href="{% url 'sale_print' i.pk %}" target="_blank">#{{ i.pk }}</a></td><td>{{ i.customer.name|default:"عميل نقدي" }}</td><td>{{ i.total|floatformat:2|intcomma }}</td><td><span class="badge badge-success">تم التسليم</span></td></tr>{% endfor %}
+</table></div></div>{% endif %}
+{% endblock %}

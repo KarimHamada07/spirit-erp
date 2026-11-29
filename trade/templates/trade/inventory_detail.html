@@ -53,7 +53,7 @@
     <div class="table-responsive">
       <table class="table table-sm mb-0">
         <thead>
-          <tr><th>المقاس</th><th>اللون</th><th style="min-width:130px">المتاح للبيع</th>
+          <tr><th>المقاس</th><th>اللون</th><th style="min-width:130px">الإجمالي</th>{% for w in warehouses %}<th>{{ w.name }}</th>{% endfor %}
               <th>الحالة</th><th data-tip="في أوردرات أونلاين اتجهزت أو اتشحنت: مش متاحة للبيع لحد ما تتحصل (تخرج) أو ترجع (ترجع للمتاح)">هولد في الشحن</th><th>متوسط التكلفة</th><th>سعر البيع</th><th>القيمة</th></tr>
         </thead>
         <tbody>
@@ -65,6 +65,7 @@
               <b>{{ r.variant.quantity }}</b>
               <div class="qbar {{ r.status }}"><span style="width: {{ r.percent }}%"></span></div>
             </td>
+            {% for q in r.by_wh %}<td>{{ q }}{% if forloop.counter0 == 1 and r.reserved %} <small class="text-muted" data-tip="محجوزة لفواتير من المخزن جاهزة للتسليم">({{ r.reserved }} محجوز)</small>{% endif %}</td>{% endfor %}
             <td>
               {% if r.status == "out" %}<span class="badge badge-danger">نفد</span>
               {% elif r.status == "low" %}<span class="badge badge-warning">منخفض</span>
@@ -76,12 +77,12 @@
             <td>{{ r.value|floatformat:2|intcomma }}</td>
           </tr>
           {% empty %}
-          <tr><td colspan="8" class="text-muted p-3">لا توجد مقاسات لهذا الموديل بعد. أضفها من صفحة تعديل الموديل.</td></tr>
+          <tr><td colspan="12" class="text-muted p-3">لا توجد مقاسات لهذا الموديل بعد. أضفها من صفحة تعديل الموديل.</td></tr>
           {% endfor %}
         </tbody>
         {% if rows %}
         <tfoot>
-          <tr><td colspan="2">الإجمالي</td><td>{{ total_qty|intcomma }}</td>
+          <tr><td colspan="2">الإجمالي</td><td>{{ total_qty|intcomma }}</td>{% for w in warehouses %}<td></td>{% endfor %}
               <td></td><td>{% if total_held %}<b>{{ total_held }}</b>{% endif %}</td><td colspan="2"></td><td>{{ total_value|floatformat:2|intcomma }}</td></tr>
         </tfoot>
         {% endif %}

@@ -817,3 +817,69 @@ class WebOrderAdmin(admin.ModelAdmin):
 class ProductImageAdmin(admin.ModelAdmin):
     list_display = ("model", "color", "sort")
     list_filter = ("model",)
+
+
+
+# ================= المخازن وأذونات الصرف =================
+from .models import StockLevel, StockTransfer, StockTransferItem, Warehouse  # noqa: E402
+
+
+@admin.register(Warehouse)
+class WarehouseAdmin(admin.ModelAdmin):
+    list_display = ("name", "kind", "pieces", "is_active")
+    list_filter = ("kind", "is_active")
+
+    @admin.display(description="عدد القطع")
+    def pieces(self, obj):
+        from .models import level_map
+        if obj.kind == Warehouse.FABRIC:
+            return "—"
+        return sum(q for q in level_map(obj).values() if q > 0)
+
+
+class StockTransferItemInline(_ret.TransferItemInline, admin.TabularInline):
+    model = StockTransferItem
+
+
+@admin.register(StockTransfer)
+class StockTransferAdmin(admin.ModelAdmin):
+    list_display = ("id", "date", "from_warehouse", "to_warehouse", "status", "received", "sale_invoice")
+    list_filter = ("status", "received", "from_warehouse", "to_warehouse")
+    inlines = [StockTransferItemInline]
+    readonly_fields = ("status", "received", "received_by", "received_at", "sale_invoice")
+    change_form_template = "admin/trade/stocktransfer/change_form.html"
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        f = super().formfield_for_dbfield(db_field, request, **kwargs)
+        if db_field.name in ("from_warehouse", "to_warehouse") and f is not None:
+            f.queryset = Warehouse.objects.filter(is_active=True).exclude(kind=Warehouse.FABRIC)
+            if db_field.name == "from_warehouse":
+                f.initial = getattr(Warehouse.main(), "pk", None)
+            else:
+                f.initial = getattr(Warehouse.shop(), "pk", None)
+        return _ret._no_icons(f)
+
+    def has_change_permission(self, request, obj=None):
+        if obj is not None and obj.status == StockTransfer.SENT:
+            return False
+        return super().has_change_permission(request, obj)
+
+    def save_model(self, request, obj, form, change):
+        if not obj.created_by_id:
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)
+
+    def render_change_form(self, request, context, *args, **kwargs):
+        context["item_data"] = {"warehouses": _ret.warehouse_items_data()}
+        o = context.get("original")
+        if o and o.pk:
+            from django.urls import reverse
+            context["print_url"] = reverse("dispatch_print") + f"?ids={o.pk}"
+        return super().render_change_form(request, context, *args, **kwargs)
+
+
+@admin.register(StockLevel)
+class StockLevelAdmin(_ReadOnly):
+    list_display = ("warehouse", "variant", "quantity")
+    list_filter = ("warehouse",)
+    search_fields = ("variant__model__code", "variant__model__name", "variant__barcode")

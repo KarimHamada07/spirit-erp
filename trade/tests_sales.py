@@ -280,7 +280,7 @@ class SaleAdminFormTests(SalesBase):
         other = Seller.objects.create(name="بائع تاني")
         # السعر أقل من سعر البيع = مرفوض، والكمية أكتر من الرصيد = مرفوض
         self.assertContains(self.post(self.boss, price="450"), "ينفع تزوّد بس")
-        self.assertContains(self.post(self.boss, qty=51), "الرصيد 50 بس")
+        self.assertContains(self.post(self.boss, qty=51), "50 بس")
         # الجملة: أقل سعر = سعر الجملة
         self.assertEqual(self.post(self.boss, price="400", channel="wholesale").status_code, 302)
         # البائع بيتاخد من العميل حتى لو اتبعت غيره، والخصم الفاضي = صفر، والسعر الفاضي = سعر البيع
@@ -338,13 +338,6 @@ class InvoiceExtrasTests(SaleAdminFormTests):
         html = self.boss.get(reverse("sale_print", args=[inv.pk])).content.decode()
         for text in ("الدفعات", "300.00", "المتبقي", "700.00", "<span>آجل</span>"):
             self.assertIn(text, html)
-        # إذن الصرف: من غير أسعار
-        r = self.boss.get(reverse("dispatch_list"))
-        self.assertContains(r, f"#{inv.pk}")
-        r = self.boss.get(reverse("dispatch_print"), {"ids": inv.pk})
-        self.assertContains(r, "إذن صرف")
-        self.assertContains(r, self.v.model.code)
-        self.assertNotContains(r, "500.00")
 
     def test_return_discount_warning(self):
         self.assertEqual(self.post(self.boss, qty=2, discount="100").status_code, 302)
@@ -442,3 +435,84 @@ class SmallUiTests(SalesBase):
         self.assertIn("بيع سريع", page)
         html = self.sales.get(r.json()["print_url"]).content.decode()
         self.assertNotIn("body.print-pos .sheet .c-code", html)               # الكود بيظهر في الحراري
+
+
+class WarehouseTests(SalesBase):
+    def setUp(self):
+        super().setUp()
+        from trade.models import Warehouse
+        self.main, self.shop = Warehouse.main(), Warehouse.shop()
+
+    def levels(self):
+        from trade.models import level_map
+        return (level_map(self.main, [self.v.pk]).get(self.v.pk, 0), level_map(self.shop, [self.v.pk]).get(self.v.pk, 0))
+
+    def transfer(self, qty):
+        from trade.models import StockTransfer, StockTransferItem
+        t = StockTransfer.objects.create(from_warehouse=self.main, to_warehouse=self.shop)
+        StockTransferItem.objects.create(transfer=t, variant=self.v, quantity=qty)
+        return t
+
+    def test_transfer_voucher_moves_stock_and_receipt(self):
+        self.assertEqual(self.levels(), (50, 0))
+        t = self.transfer(60)
+        r = self.boss.post(reverse("dispatch_action", args=[t.pk]), {"action": "send"})
+        self.assertEqual(self.levels(), (50, 0))                                  # الرصيد مش كفاية
+        t.items.update(quantity=10)
+        self.boss.post(reverse("dispatch_action", args=[t.pk]), {"action": "send"})
+        self.assertEqual(self.levels(), (40, 10))
+        self.assertEqual(Variant.objects.get(pk=self.v.pk).quantity, 50)          # الإجمالي زي ما هو
+        self.boss.post(reverse("dispatch_action", args=[t.pk]), {"action": "receive", "received": "1"})
+        t.refresh_from_db()
+        self.assertEqual((t.received, t.received_by), (True, self.boss_u))
+        page = self.boss.get(reverse("dispatch_print"), {"ids": t.pk})
+        for text in ("إذن صرف", "H-1", "هودي", "ستوك المحل", "التصنيف"):
+            self.assertContains(page, text)
+        self.assertContains(self.boss.get(reverse("dispatch_list")), f"#{t.pk}")
+
+    def test_sale_from_shop_stock(self):
+        r = self.sell(self.sales, 1, [{"box": self.box.pk, "amount": 500}], source="stock")
+        self.assertIn("ستوك المحل", r.json()["error"])                           # الستوك فاضي
+        self.transfer(5).send()
+        r = self.sell(self.sales, 2, [{"box": self.box.pk, "amount": 1000}], source="stock")
+        self.assertTrue(r.json()["ok"], r.content)
+        self.assertEqual(self.levels(), (45, 3))
+        self.assertEqual(self.box.balance, D("1000"))
+
+    def test_sale_from_warehouse_prepare_and_deliver(self):
+        from trade.models import SaleInvoice
+        r = self.sell(self.sales, 3, [{"box": self.box.pk, "amount": 1500}], source="warehouse")
+        d = r.json()
+        self.assertTrue(d["ok"] and d["pending"], r.content)
+        inv = SaleInvoice.objects.get()
+        self.assertEqual((inv.is_confirmed, inv.fulfillment), (False, "preparing"))
+        self.assertEqual(self.box.balance, D("0"))
+        _wu, wh = login("store", "مدير مخزن")
+        page = wh.get(reverse("prep_requests")).content.decode()
+        self.assertIn(f"فاتورة #{inv.pk}", page)
+        self.assertNotIn("1,500", page)                                          # من غير أسعار
+        tr = inv.transfers.get()
+        wh.post(reverse("prep_requests"), {"invoice": inv.pk, "ready": [str(i.pk) for i in tr.items.all()]})
+        inv.refresh_from_db()
+        self.assertEqual(inv.fulfillment, "ready")
+        self.assertEqual(self.levels(), (47, 3))                                 # اتخصمت من المخزن ودخلت الستوك
+        # المحجوز للفاتورة مش متاح للبيع من الستوك
+        r = self.sell(self.sales, 1, [{"box": self.box.pk, "amount": 500}], source="stock")
+        self.assertIn("ستوك المحل 0", r.json()["error"])
+        from trade.pending import pending_items
+        self.assertEqual([i["count"] for i in pending_items(self.sales_u) if i["key"] == "deliveries"], [1])
+        self.sales.post(reverse("deliveries"), {"invoice": inv.pk, "action": "delivering"})
+        self.sales.post(reverse("deliveries"), {"invoice": inv.pk, "action": "delivered"})
+        inv.refresh_from_db()
+        self.assertEqual((inv.is_confirmed, inv.fulfillment), (True, "delivered"))
+        self.assertEqual(self.levels(), (47, 0))
+        self.assertEqual(Variant.objects.get(pk=self.v.pk).quantity, 47)
+        self.assertEqual(self.box.balance, D("1500"))                            # الفلوس سمّعت وقت التسليم
+
+    def test_purchase_into_shop(self):
+        from trade.models import PurchaseInvoice, PurchaseItem, Supplier
+        pi = PurchaseInvoice.objects.create(supplier=Supplier.objects.create(name="م"), date=timezone.localdate(),
+                                            warehouse=self.shop)
+        PurchaseItem.objects.create(invoice=pi, variant=self.v, quantity=4, unit_cost=D("150"))
+        pi.confirm()
+        self.assertEqual(self.levels(), (50, 4))

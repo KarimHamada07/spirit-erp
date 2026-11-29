@@ -89,7 +89,12 @@ def inventory_detail(request, pk):
     model = get_object_or_404(ClothingModel, pk=pk)
     variants = sorted(model.variants.all(), key=_size_key)
     from .holds import held_by_variant
+    from .models import Warehouse, level_map, shop_reserved
     held = held_by_variant(v.pk for v in variants)
+    ids = [v.pk for v in variants]
+    whs = list(Warehouse.objects.filter(is_active=True).exclude(kind=Warehouse.FABRIC))
+    wh_levels = {w.pk: level_map(w, ids) for w in whs}
+    reserved = shop_reserved(ids)
 
     rows = []
     for v in variants:
@@ -104,6 +109,8 @@ def inventory_detail(request, pk):
             "value": v.quantity * v.avg_cost,
             "status": status,
             "held": held.get(v.pk),
+            "by_wh": [wh_levels[w.pk].get(v.pk, 0) for w in whs],
+            "reserved": reserved.get(v.pk, 0),
         })
 
     total_qty = sum(r["variant"].quantity for r in rows)
@@ -118,6 +125,7 @@ def inventory_detail(request, pk):
         "rows": rows,
         "total_qty": total_qty,
         "total_held": sum(h["total"] for h in held.values()),
+        "warehouses": whs,
         "total_value": sum((r["value"] for r in rows), Decimal("0")),
         "low_limit": model.low_stock_level,
     }

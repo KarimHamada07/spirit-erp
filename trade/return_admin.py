@@ -175,3 +175,40 @@ def sale_return_data(days=400):
         m["variants"].append({"size": v.size, "color": v.color, "qty": si.quantity - done.get(si.pk, 0),
                               "price": float((si.unit_price * ratio).quantize(Decimal("0.01"))), "wprice": None})
     return {"invoices": invoices, "items": items}
+
+
+# ---------------------------------------------------------------- إذن الصرف (نقل بين المخازن)
+class TransferItemForm(SaleItemForm):
+    PRICE = "_none"
+
+    class Meta:
+        from .models import StockTransferItem
+        model = StockTransferItem
+        fields = ("quantity",)
+        labels = {"quantity": "الكمية"}
+
+
+class TransferItemInline:
+    form = TransferItemForm
+    fields = ("model_code", "item_name", "category", "color", "size", "quantity")
+    extra = 3
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        return _no_icons(super().formfield_for_dbfield(db_field, request, **kwargs))
+
+
+def warehouse_items_data():
+    """{مخزن: {كود: {name, category, variants: [{size, color, qty(رصيده في المخزن ده), price}]}}} للـ JS"""
+    from .models import Variant, Warehouse, level_map
+    variants = list(Variant.objects.filter(model__is_active=True).select_related("model")
+                    .order_by("model__code", "size", "color"))
+    out = {}
+    for w in Warehouse.objects.filter(is_active=True).exclude(kind=Warehouse.FABRIC):
+        lv = level_map(w, [v.pk for v in variants])
+        data = {}
+        for v in variants:
+            m = data.setdefault(v.model.code, {"name": v.model.name, "category": v.model.get_category_display(),
+                                               "variants": []})
+            m["variants"].append({"size": v.size, "color": v.color, "qty": lv.get(v.pk, 0), "price": 0, "wprice": None})
+        out[w.pk] = data
+    return out

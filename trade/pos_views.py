@@ -61,9 +61,16 @@ def pos(request):
                 .select_related("model")
                 .order_by("model__name", "size", "color"))
     from .holds import held_by_variant
+    from .models import Warehouse, level_map, shop_available
     held = held_by_variant()
+    variants = list(variants)
+    ids = [v.pk for v in variants]
+    shop_q = shop_available(ids) if Warehouse.shop() else {}
+    main_q = level_map(Warehouse.main(), ids) if Warehouse.main() else {}
     data = [{
         "id": v.id,
+        "shop": shop_q.get(v.id, 0),
+        "main": main_q.get(v.id, v.quantity),
         "held": held.get(v.id, {}).get("total", 0),
         "name": v.model.name,
         "code": v.model.code,
@@ -112,6 +119,20 @@ def _parse_payments(raw):
         if amount > 0:
             allocations.append((box, amount))
     return allocations, account
+
+
+SOURCE_NAMES = {"": "في المخزن", "stock": "في ستوك المحل", "warehouse": "في المخزن الرئيسي"}
+
+
+def _available_for(source, variant_ids):
+    """المتاح حسب مكان السحب: ستوك المحل (من غير المحجوز) أو الرئيسي. None = الإجمالي (الطريقة القديمة)"""
+    from .models import Warehouse, level_map, shop_available
+    ids = [int(x) for x in variant_ids if str(x).isdigit()]
+    if source == "stock":
+        return shop_available(ids)
+    if source == "warehouse":
+        return level_map(Warehouse.main(), ids)
+    return None
 
 
 def payment_plan(allocations, account):
@@ -173,6 +194,9 @@ def pos_checkout(request):
         if inv_date > today:
             raise ValidationError("مينفعش تاريخ الفاتورة يبقى بعد النهارده")
         notes = (payload.get("notes") or "").strip()[:500]
+        source = payload.get("source") or ""          # stock = ستوك المحل، warehouse = طلب صرف من المخزن
+        if source not in ("", "stock", "warehouse"):
+            raise ValidationError("مكان سحب البضاعة غير صحيح")
 
         with transaction.atomic():
             customer = None
@@ -190,17 +214,20 @@ def pos_checkout(request):
             invoice = SaleInvoice.objects.create(
                 customer=customer, date=inv_date, discount=discount, discount_percent=percent or None,
                 payment_type="cash", channel=channel, seller=seller, delivery=delivery,
-                notes=notes, created_by=request.user,
+                notes=notes, created_by=request.user, source=source,
             )
             gross = Decimal("0")
+            avail = _available_for(source, [it.get("id") for it in items])
             for it in items:
                 qty = int(it["qty"])
                 price = Decimal(str(it["price"]))
                 if qty <= 0 or price < 0:
                     raise ValidationError("كمية أو سعر غير صحيح")
                 variant = Variant.objects.get(pk=it["id"])
-                if variant.quantity < qty:
-                    raise ValidationError(f"الكمية غير كافية للصنف: {variant} (المتاح {variant.quantity})")
+                have = avail.get(variant.pk, variant.quantity) if avail is not None else variant.quantity
+                if have < qty:
+                    raise ValidationError(f"الكمية غير كافية للصنف: {variant} (المتاح {SOURCE_NAMES.get(source, '')} "
+                                          f"{max(have, 0)})")
                 last = last_prices.get(variant.pk)
                 if last is not None and price != last and not can_change_price:
                     raise ValidationError(
@@ -246,6 +273,9 @@ def pos_checkout(request):
                 invoice.save()
                 pending_msg = ("الفاتورة اتحفظت ومستنية موافقة مدير الحسابات: " + " — ".join(needs)
                                + ". أول ما يوافق هتتأكد وتتخصم من المخزن.")
+                if source == "warehouse":
+                    from .fulfillment import open_request
+                    open_request(invoice, request.user)
                 log_event(f"⏳ فاتورة بيع #{invoice.pk} مستنية موافقتك\n"
                           f"العميل: {customer.name if customer else '—'} — صافي {total:,.2f}\nالسبب: "
                           + " — ".join(needs))
@@ -254,8 +284,12 @@ def pos_checkout(request):
                     invoice.approval, invoice.approval_reason = "approved", " — ".join(needs)
                     invoice.approved_by = request.user
                     invoice.save()
-                invoice.confirm()  # يخصم المخزون ويثبت التكلفة
-                record_sale_payments(invoice, allocations)  # يسجل الدفع في الخزن
+                if source == "warehouse":                # طلب صرف: بيتأكد ويتسجل لما يتسلّم
+                    from .fulfillment import open_request
+                    open_request(invoice, request.user)
+                else:
+                    invoice.confirm()  # يخصم المخزون ويثبت التكلفة
+                    record_sale_payments(invoice, allocations)  # يسجل الدفع في الخزن
 
     except ValidationError as e:
         return JsonResponse({"ok": False, "error": " ".join(e.messages)}, status=400)
@@ -263,6 +297,9 @@ def pos_checkout(request):
             Variant.DoesNotExist, json.JSONDecodeError):
         return JsonResponse({"ok": False, "error": "بيانات غير صحيحة"}, status=400)
 
+    if source == "warehouse" and not pending_msg:
+        pending_msg = ("الفاتورة اتبعتت للمخزن كطلب صرف (جاري التجهيز). أول ما يجهزها هتوصلك رسالة، "
+                       "وبعدها تسلّمها من \"فواتير من المخزن\" وتتسجل الفلوس.")
     return JsonResponse({
         "ok": True, "id": invoice.id, "pending": bool(pending_msg), "message": pending_msg,
         "print_url": reverse("sale_print", args=[invoice.id]),
@@ -697,8 +734,9 @@ def sale_approvals(request):
                                    for p in inv.payment_plan if p.get("box") != "account"]
                     inv.approval, inv.approved_by = "approved", request.user
                     inv.save()
-                    inv.confirm()
-                    record_sale_payments(inv, allocations)
+                    if inv.source != "warehouse":          # طلب الصرف بيتأكد لما يتسلّم
+                        inv.confirm()
+                        record_sale_payments(inv, allocations)
                     messages.success(request, f"اتوافق على فاتورة #{inv.pk} واتخصمت من المخزن")
                     log_event(f"✅ اتوافق على فاتورة بيع #{inv.pk} ({inv.approval_reason})")
                 else:
