@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from . import barcodes
 from .security import safe_back
-from .labels import SIZES, labels_pdf
+from .labels import SHEETS, SIZES, labels_pdf
 from .models import ClothingModel, OnlineOrder, PurchaseItem, SaleInvoice, Variant
 
 MAX_LABELS = 2000
@@ -40,8 +40,14 @@ def barcode_labels(request):
         if total > MAX_LABELS:
             messages.error(request, f"أقصى عدد في المرة {MAX_LABELS} ملصق")
             return redirect(request.get_full_path())
+        def num(key, lo, hi, cast=float):
+            try:
+                return max(lo, min(cast(request.POST.get(key) or 0), hi))
+            except ValueError:
+                return 0
         pdf = labels_pdf(entries, size=request.POST.get("size", "50x30"),
-                         show_price=bool(request.POST.get("price")))
+                         show_price=bool(request.POST.get("price")),
+                         start=num("start", 1, 44, int), offset_x=num("off_x", -10, 10), offset_y=num("off_y", -10, 10))
         resp = HttpResponse(pdf, content_type="application/pdf")
         resp["Content-Disposition"] = 'inline; filename="barcode-labels.pdf"'
         return resp
@@ -66,7 +72,7 @@ def barcode_labels(request):
     rows = [{"v": v, "n": counts.get(v.pk, max(v.quantity, 0) if not counts else 0)} for v in qs[:400]]
     return render(request, "trade/barcode_labels.html", {
         **admin.site.each_context(request), "title": "ملصقات الباركود", "rows": rows, "q": q,
-        "source": source, "sizes": SIZES,
+        "source": source, "sizes": SIZES, "sheets": SHEETS,
         "models": ClothingModel.objects.filter(is_active=True).order_by("code").values_list("pk", "code", "name"),
         "model_ids": model_ids,
     })

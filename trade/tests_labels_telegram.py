@@ -18,6 +18,15 @@ class LabelsTest(TestCase):
             self.assertTrue(data.startswith(b"%PDF"))
             self.assertEqual(data.count(b"/Type /Page\n"), 2)
 
+    def test_a4_sheet_labels(self):
+        """ورق A4: 44 ملصق في الصفحة، ولو بدأت من ملصق 40 يبقى 5 بس في الأولى والباقي في التانية"""
+        m = ClothingModel.objects.create(name="بنطلون", code="PN-1")
+        v = Variant.objects.create(model=m, size="32", color="كحلي", sale_price=D("400"))
+        one = labels_pdf([(v, 44)], size="a4-44")
+        self.assertEqual(one.count(b"/Type /Page\n"), 1)
+        two = labels_pdf([(v, 10)], size="a4-44", start=40, offset_x=1.5, offset_y=-1)
+        self.assertEqual(two.count(b"/Type /Page\n"), 2)
+
 
 class TelegramNewEventsTest(TestCase):
     def test_transfer_is_logged(self):

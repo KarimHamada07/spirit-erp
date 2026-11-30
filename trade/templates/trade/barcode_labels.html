@@ -34,16 +34,45 @@
   </div></div>
   <div class="card-footer d-flex flex-wrap align-items-center" style="gap:14px">
     <label class="mb-0">مقاس الملصق
-      <select name="size" class="form-control form-control-sm d-inline-block" style="width:auto">
-        {% for k, wh in sizes.items %}<option value="{{ k }}">{{ wh.0 }}×{{ wh.1 }} مم</option>{% endfor %}
+      <select name="size" id="bl-size" class="form-control form-control-sm d-inline-block" style="width:auto">
+        <optgroup label="طابعة باركود حرارية (ملصق في كل صفحة)">
+        {% for k, wh in sizes.items %}<option value="{{ k }}">{{ wh.0 }}×{{ wh.1 }} مم</option>{% endfor %}</optgroup>
+        <optgroup label="برنتر عادي — ورق استيكر">
+        {% for k, sh in sheets.items %}<option value="{{ k }}">{{ sh.label }}</option>{% endfor %}</optgroup>
       </select></label>
+    <span id="bl-sheet" class="d-none align-items-center flex-wrap" style="gap:10px">
+      <label class="mb-0" data-tip="لو الورقة اتطبع منها قبل كده، اكتب رقم أول ملصق فاضي (بالترتيب من الشمال لليمين ومن فوق لتحت)">ابدأ من ملصق رقم
+        <input type="number" name="start" min="1" max="44" value="1" class="form-control form-control-sm d-inline-block" style="width:70px"></label>
+      <label class="mb-0" data-tip="لو الطباعة طالعة مزحوحة: + يزق يمين، − يزق شمال (بالمللي)">زق يمين/شمال
+        <input type="number" name="off_x" step="0.5" min="-10" max="10" value="0" class="form-control form-control-sm d-inline-block bl-off" style="width:70px"> مم</label>
+      <label class="mb-0" data-tip="+ يزق لفوق، − يزق لتحت (بالمللي)">زق فوق/تحت
+        <input type="number" name="off_y" step="0.5" min="-10" max="10" value="0" class="form-control form-control-sm d-inline-block bl-off" style="width:70px"> مم</label>
+      <small class="text-muted w-100">اطبع بـ "المقاس الفعلي / 100%" (Actual size) مش "ملائمة الصفحة" (Fit)، وجرّب الأول على ورقة عادية وحطها على ورقة الاستيكر قدام النور.</small>
+    </span>
     <label class="mb-0"><input type="checkbox" name="price" value="1" checked> اكتب سعر القطاعي على الملصق</label>
     <button type="button" class="btn btn-outline-secondary btn-sm" id="bl-zero" data-tip="خلّي كل الأعداد صفر وتكتب اللي محتاجه بس">صفّر الكل</button>
-    <button class="btn btn-primary" data-tip="بيفتح PDF: كل ملصق في صفحة بمقاس الملصق، اطبعه على طابعة الباركود">
+    <button class="btn btn-primary" data-tip="بيفتح PDF: للطابعة الحرارية كل ملصق في صفحة، ولورق A4 الملصقات مترصوصة على مقاس الورقة">
       <i class="fas fa-print"></i> اطبع الملصقات</button>
   </div>
 </form>
 <script>
+(function () {
+  // نوع الطباعة والزق بيتفتكروا على الجهاز ده (كل برنتر ليه زقته)
+  var sel = document.getElementById("bl-size"), box = document.getElementById("bl-sheet");
+  function get(k) { try { return localStorage.getItem("bl-" + k); } catch (e) { return null; } }
+  function put(k, v) { try { localStorage.setItem("bl-" + k, v); } catch (e) {} }
+  if (get("size") && sel.querySelector('option[value="' + get("size") + '"]')) sel.value = get("size");
+  document.querySelectorAll(".bl-off").forEach(function (i) {
+    if (get(i.name) !== null) i.value = get(i.name);
+    i.addEventListener("change", function () { put(i.name, i.value); });
+  });
+  function sync() {
+    var sheet = sel.value.indexOf("a4") === 0;
+    box.classList.toggle("d-none", !sheet); box.classList.toggle("d-flex", sheet);
+    put("size", sel.value);
+  }
+  sel.addEventListener("change", sync); sync();
+})();
 document.getElementById("bl-zero").addEventListener("click", function () {
   document.querySelectorAll('input[name^="n_"]').forEach(function (i) { i.value = 0; });
 });
