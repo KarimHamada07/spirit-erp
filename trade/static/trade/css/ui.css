@@ -322,3 +322,17 @@ html .main-sidebar ::-webkit-scrollbar-thumb { background: #fe0000; border-radiu
 html .main-sidebar ::-webkit-scrollbar-thumb:hover { background: #ff4d4d; }
 html .main-sidebar .os-scrollbar-handle { background: #fe0000 !important; opacity: 1 !important; }
 html .main-sidebar .os-scrollbar-track { background: #2a2a2d !important; }
+
+/* الوضع الليلي: إصلاح الكلام اللي كان بيتلغبط مع الخلفية (أبيض على أبيض / أسود على أسود) */
+[data-bs-theme=dark] input:not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]),
+[data-bs-theme=dark] textarea, [data-bs-theme=dark] select, [data-bs-theme=dark] .vDateField,
+[data-bs-theme=dark] .vTimeField { background-color: var(--erp-soft, #26262a) !important; color: var(--erp-ink, #f2f2f2) !important;
+  border-color: var(--erp-line, #34343a) !important; }
+[data-bs-theme=dark] input::placeholder, [data-bs-theme=dark] textarea::placeholder { color: var(--erp-muted, #a8a8b0) !important; }
+[data-bs-theme=dark] input[readonly], [data-bs-theme=dark] input:disabled { background-color: #1f1f23 !important; }
+[data-bs-theme=dark] .total-box, [data-bs-theme=dark] .inv-card .qty { color: var(--erp-ink, #f2f2f2) !important; }
+[data-bs-theme=dark] .box-card { background: var(--erp-card, #1b1b1d) !important; color: var(--erp-ink, #f2f2f2);
+  border-color: var(--erp-line, #34343a) !important; }
+[data-bs-theme=dark] .btn-outline-dark { color: #e8e8ea; border-color: #55555c; }
+[data-bs-theme=dark] .btn-outline-dark:hover, [data-bs-theme=dark] .btn-outline-dark.active { background: #e8e8ea; color: #111; }
+[data-bs-theme=dark] .tabs a:not(.active) { color: var(--erp-ink, #f2f2f2) !important; border-color: var(--erp-line, #34343a) !important; }

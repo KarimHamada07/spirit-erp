@@ -20,6 +20,11 @@
 {% endif %}
 <form method="post" action="{% url 'leave_request' %}" class="card card-body mb-3" style="max-width:720px">
   {% csrf_token %}<h3 style="font-size:17px;font-weight:800">طلب جديد</h3>
+  <div class="d-flex flex-wrap mb-2" style="gap:10px">
+    <span class="badge badge-dark" style="font-size:14px;padding:8px 12px" data-tip="رصيد الإجازات الاعتيادية للسنة دي">رصيدك {{ balance.year }}: <b>{{ balance.left }}</b> يوم من {{ balance.allowed }}</span>
+    <span class="badge badge-light border" style="font-size:13px;padding:8px 12px">اتاخد: {{ balance.taken }} يوم</span>
+    {% if balance.pending %}<span class="badge badge-warning" style="font-size:13px;padding:8px 12px">مستني موافقة: {{ balance.pending }} يوم</span>{% endif %}
+  </div>
   <div class="row">
     <div class="col-md-4 mb-2"><select name="kind" id="lk" class="form-control">{% for k, v in kinds %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
     <div class="col-md-4 mb-2"><input type="date" name="start_date" value="{{ today }}" class="form-control" required></div>

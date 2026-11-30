@@ -375,6 +375,10 @@ class SaleInvoice(models.Model):
                ("delivered", "تم التسليم")]
     fulfillment = models.CharField("حالة الصرف", max_length=12, choices=FULFILL, blank=True, default="",
                                    db_index=True)
+    is_cancelled = models.BooleanField("ملغية", default=False, editable=False, db_index=True)
+    cancel_reason = models.CharField("سبب الإلغاء", max_length=200, blank=True, editable=False)
+    cancelled_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name="+", editable=False, verbose_name="ألغاها")
     is_confirmed = models.BooleanField("مؤكدة", default=False, editable=False)
     # طرق السداد اللي اتختارت: [{"box": id, "name": "...", "amount": "..."}] و"من الحساب" = account
     payment_plan = models.JSONField("طرق السداد", default=list, blank=True, editable=False)
@@ -489,6 +493,39 @@ class SaleInvoice(models.Model):
         if self.source == "warehouse":
             self.fulfillment = "delivered"
         self.save()
+
+
+def cancel_sale_invoice(invoice, user=None, reason=""):
+    """إلغاء فاتورة بيع: الكمية بترجع لنفس المخزن اللي اتسحبت منه، والفلوس اللي اتدفعت بتتسحب من نفس الخزن،
+    والدفعات المربوطة بيها بتتشال من حساب العميل. الفاتورة بتفضل متسجلة "ملغية"."""
+    with transaction.atomic():
+        inv = SaleInvoice.objects.select_for_update().get(pk=invoice.pk)
+        if inv.is_cancelled:
+            raise ValidationError("الفاتورة ملغية بالفعل")
+        if inv.returns.filter(is_confirmed=True).exists():
+            raise ValidationError("الفاتورة عليها مرتجع مؤكد: اعمل مرتجع للباقي بدل الإلغاء")
+        if inv.is_confirmed:
+            shop = Warehouse.shop() if inv.source in ("stock", "warehouse") else None
+            for item in inv.items.all():
+                v = Variant.objects.select_for_update().get(pk=item.variant_id)
+                v.add_stock(item.quantity, item.unit_cost)
+                v.save()
+                StockLevel.add(shop, item.variant_id, item.quantity)
+            for e in CashEntry.objects.filter(invoice=inv, kind__in=["sale", "payment"]).select_related("box"):
+                CashEntry.post(e.box, -e.amount, e.kind, f"إلغاء فاتورة بيع #{inv.pk}", invoice=inv,
+                               customer=inv.customer)
+            inv.payments.all().delete()
+        else:
+            # طلب صرف لسه ما اتسلّمش: الإذن المسودة بيتلغي، واللي اتجهز في الستوك بيفضل فيه (من غير حجز)
+            inv.transfers.filter(status="draft").delete()
+        inv.is_confirmed = False
+        inv.is_cancelled, inv.cancel_reason, inv.cancelled_by = True, reason[:200], user
+        inv.fulfillment = ""
+        inv.save()
+    from .notify import log_event
+    log_event(f"🚫 اتلغت فاتورة بيع #{inv.pk}" + (f" — {reason}" if reason else "")
+              + " (الكمية رجعت للمخزن والفلوس اتسحبت من الخزن)", user=user)
+    return inv
 
 
 class SaleItem(models.Model):
@@ -1001,6 +1038,10 @@ class PurchaseReturn(models.Model):
     date = models.DateField("التاريخ", default=timezone.localdate)
     reason = models.CharField("السبب", max_length=200, blank=True)
     is_confirmed = models.BooleanField("مؤكد", default=False, editable=False)
+    warehouse = models.ForeignKey("Warehouse", on_delete=models.PROTECT, null=True, blank=True,
+                                  verbose_name="المخزن", help_text="البضاعة هتخرج من أنهي مخزن (فاضي = الرئيسي)")
+    received_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="+", editable=False, verbose_name="سلّمها من المخزن")
 
     class Meta:
         verbose_name = "مرتجع مورد"
@@ -1020,12 +1061,21 @@ class PurchaseReturn(models.Model):
             raise ValidationError("المرتجع مؤكد بالفعل")
         if not self.items.exists():
             raise ValidationError("المرتجع بدون أصناف")
-        for item in self.items.select_related("variant"):
+        wh = self.warehouse or Warehouse.main()
+        items = list(self.items.select_related("variant"))
+        need = {}
+        for item in items:
+            need[item.variant_id] = need.get(item.variant_id, 0) + item.quantity
+        have = level_map(wh, need) if wh else {}
+        for item in items:
             v = Variant.objects.select_for_update().get(pk=item.variant_id)
-            if v.quantity < item.quantity:
-                raise ValidationError(f"الكمية بالمخزن أقل من المرتجع للصنف: {v} (المتاح {v.quantity})")
+            avail = have.get(v.pk, 0) if wh else v.quantity
+            if avail < need[v.pk] or v.quantity < item.quantity:
+                raise ValidationError(f"الكمية في {wh or 'المخزن'} أقل من المرتجع للصنف: {v} (المتاح {max(avail, 0)})")
             v.quantity -= item.quantity
             v.save()
+        for vid, q in need.items():
+            StockLevel.add(wh, vid, -q)
         self.is_confirmed = True
         self.save()
 
@@ -1069,7 +1119,13 @@ class SaleReturn(models.Model):
                                    editable=False, related_name="created_returns", verbose_name="عمله")
     is_confirmed = models.BooleanField("مؤكد", default=False, editable=False)
 
+    warehouse = models.ForeignKey("Warehouse", on_delete=models.PROTECT, null=True, blank=True,
+                                  verbose_name="المخزن", help_text="البضاعة هترجع أنهي مخزن (فاضي = الرئيسي)")
+    received_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="+", editable=False, verbose_name="استلمها المخزن")
+
     class Meta:
+        permissions = [("receive_return", "استلام وتأكيد المرتجعات في المخزن")]
         verbose_name = "مرتجع عميل"
         verbose_name_plural = "مرتجعات العملاء"
         ordering = ["-date", "-id"]
@@ -1131,6 +1187,7 @@ class SaleReturn(models.Model):
             v = Variant.objects.select_for_update().get(pk=si.variant_id)
             v.add_stock(item.quantity, si.unit_cost)
             v.save()
+            StockLevel.add(self.warehouse, si.variant_id, item.quantity)
         self.is_confirmed = True  # عشان total يقرا السعر المتثبت
         total = self.total
         if refunds is None:                       # الخزنة كلها
@@ -1669,6 +1726,8 @@ class EmployeeProfile(models.Model):
     workplace = models.ForeignKey("Workplace", on_delete=models.SET_NULL, null=True, blank=True,
                                   verbose_name="مكان البصمة",
                                   help_text="المكان اللي الموظف لازم يبصم منه (المكتب أو المحل). فاضي = أي مكان شغل")
+    annual_leave_days = models.PositiveIntegerField("رصيد الإجازات السنوي (يوم)", default=21,
+                                                    help_text="عدد أيام الإجازة الاعتيادية في السنة")
     shift_start = models.TimeField("ميعاد الحضور", default="10:00")
     shift_end = models.TimeField("ميعاد الانصراف", default="18:00")
     grace_minutes = models.PositiveIntegerField("سماح التأخير (دقيقة)", default=15)
@@ -1723,6 +1782,17 @@ class LeaveRequest(models.Model):
     @property
     def days(self):
         return (self.end_date - self.start_date).days + 1
+
+
+def leave_balance(user, year=None):
+    """رصيد الإجازات الاعتيادية للسنة: المسموح، اللي اتاخد (موافق عليه)، المستني، والباقي"""
+    year = year or timezone.localdate().year
+    prof = EmployeeProfile.objects.filter(user=user).first()
+    allowed = prof.annual_leave_days if prof else 21
+    qs = LeaveRequest.objects.filter(user=user, kind="annual", start_date__year=year)
+    taken = sum(lv.days for lv in qs.filter(status=LeaveRequest.APPROVED))
+    pending = sum(lv.days for lv in qs.filter(status=LeaveRequest.PENDING))
+    return {"allowed": allowed, "taken": taken, "pending": pending, "left": allowed - taken, "year": year}
 
 
 class EmployeeTxn(models.Model):

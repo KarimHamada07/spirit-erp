@@ -41,6 +41,26 @@
     <span>الباركود بيتعمل لوحده. لو القطعة جاية بباركود المصنع، اكتبه (أو اسكانه) مكانه. لو شلت مقاس أو لون من الخانات فوق، مش بيتمسح. المسح من "المقاسات والألوان".</span>
     <button class="btn btn-primary btn-sm" data-tip="احفظ الباركود اللي اتعدل">احفظ الباركود</button></div></form>
 {% endif %}
+{% if obj %}
+<div class="card cf"><div class="card-header"><h3 class="card-title">صور المنتج ({{ photos|length }})</h3></div>
+  <div class="card-body">
+    {% if photos %}<div class="d-flex flex-wrap mb-3" style="gap:10px">
+      {% for p in photos %}<div style="width:110px;text-align:center">
+        <img src="{{ p.thumb_url }}" alt="" style="width:110px;height:130px;object-fit:cover;border-radius:10px;border:1px solid var(--erp-line,#ddd)">
+        <div style="font-size:12px" class="text-muted">{{ p.color|default:"كل الألوان" }}</div>
+        {% if perms.trade.delete_productimage %}<form method="post" action="{% url 'store_image_delete' p.pk %}" data-confirm="هتمسح الصورة دي؟">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
+          <button class="btn btn-link btn-sm text-danger p-0" data-tip="امسح الصورة">حذف</button></form>{% endif %}
+      </div>{% endfor %}
+    </div>{% endif %}
+    {% if perms.trade.add_productimage %}
+    <form method="post" enctype="multipart/form-data" class="d-flex flex-wrap align-items-end" style="gap:10px">{% csrf_token %}
+      <input type="hidden" name="what" value="photos">
+      <div><label class="l mb-1">الصور</label><input type="file" name="photos" accept="image/*" multiple required class="form-control" style="height:auto"></div>
+      <div><label class="l mb-1">اللون</label><select name="color" class="form-control"><option value="">كل الألوان</option>{% for c in colors %}<option>{{ c }}</option>{% endfor %}</select></div>
+      <button class="btn btn-primary" data-tip="الصور بتتصغر لوحدها وبتظهر في البيع السريع والمخزون والموقع"><i class="fas fa-image"></i> ضيف الصور</button>
+    </form>{% endif %}
+  </div></div>
+{% endif %}
 {% if margins %}
 <div class="card cf"><div class="card-header"><h3 class="card-title">المكسب في كل نوع بيع</h3></div>
   {% if not margins.has_cost %}<div class="card-body"><div class="alert alert-warning mb-0">اكتب <b>تكلفة القطعة</b> فوق عشان المكسب يتحسب.</div></div>

@@ -41,10 +41,10 @@
     <div class="kpi bg-k2"><div class="label">عدد المقاسات/الألوان</div>
       <div class="value">{{ rows|length }}</div></div>
   </div>
-  <div class="col-md-4 col-12">
+  {% if show_values %}<div class="col-md-4 col-12">
     <div class="kpi bg-k3"><div class="label">قيمة المخزون (بالتكلفة)</div>
       <div class="value">{{ total_value|floatformat:2|intcomma }}</div></div>
-  </div>
+  </div>{% endif %}
 </div>
 
 <div class="card">
@@ -54,7 +54,7 @@
       <table class="table table-sm mb-0">
         <thead>
           <tr><th>المقاس</th><th>اللون</th><th style="min-width:130px">الإجمالي</th>{% for w in warehouses %}<th>{{ w.name }}</th>{% endfor %}
-              <th>الحالة</th><th data-tip="في أوردرات أونلاين اتجهزت أو اتشحنت: مش متاحة للبيع لحد ما تتحصل (تخرج) أو ترجع (ترجع للمتاح)">هولد في الشحن</th><th>متوسط التكلفة</th><th>سعر البيع</th><th>القيمة</th></tr>
+              <th>الحالة</th><th data-tip="في أوردرات أونلاين اتجهزت أو اتشحنت: مش متاحة للبيع لحد ما تتحصل (تخرج) أو ترجع (ترجع للمتاح)">هولد في الشحن</th>{% if show_values %}<th>متوسط التكلفة</th><th>سعر البيع</th><th>القيمة</th>{% endif %}</tr>
         </thead>
         <tbody>
           {% for r in rows %}
@@ -72,9 +72,9 @@
               {% else %}<span class="badge badge-success">متوفر</span>{% endif %}
             </td>
             <td>{% if r.held %}<b style="color:#b26a00">{{ r.held.total }}</b> <small class="text-muted">({% if r.held.prepared %}{{ r.held.prepared }} متجهز{% endif %}{% if r.held.prepared and r.held.shipped %} · {% endif %}{% if r.held.shipped %}{{ r.held.shipped }} اتشحن{% endif %})</small>{% else %}—{% endif %}</td>
-            <td>{{ r.variant.avg_cost|floatformat:2 }}</td>
+            {% if show_values %}<td>{{ r.variant.avg_cost|floatformat:2 }}</td>
             <td>{{ r.variant.sale_price|floatformat:2 }}</td>
-            <td>{{ r.value|floatformat:2|intcomma }}</td>
+            <td>{{ r.value|floatformat:2|intcomma }}</td>{% endif %}
           </tr>
           {% empty %}
           <tr><td colspan="12" class="text-muted p-3">لا توجد مقاسات لهذا الموديل بعد. أضفها من صفحة تعديل الموديل.</td></tr>
@@ -83,7 +83,7 @@
         {% if rows %}
         <tfoot>
           <tr><td colspan="2">الإجمالي</td><td>{{ total_qty|intcomma }}</td>{% for w in warehouses %}<td></td>{% endfor %}
-              <td></td><td>{% if total_held %}<b>{{ total_held }}</b>{% endif %}</td><td colspan="2"></td><td>{{ total_value|floatformat:2|intcomma }}</td></tr>
+              <td></td><td>{% if total_held %}<b>{{ total_held }}</b>{% endif %}</td>{% if show_values %}<td colspan="2"></td><td>{{ total_value|floatformat:2|intcomma }}</td>{% endif %}</tr>
         </tfoot>
         {% endif %}
       </table>

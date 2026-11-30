@@ -193,4 +193,8 @@ def image_delete(request, pk):
     delete_files(img.image, img.thumb)
     img.delete()
     messages.success(request, "اتمسحت الصورة")
+    from .security import safe_back
+    nxt = request.POST.get("next", "")
+    if nxt.startswith("/") and not nxt.startswith("//"):
+        return redirect(nxt)
     return redirect("store_product", pk=model_pk)

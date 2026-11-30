@@ -35,6 +35,29 @@ def plan_choice(inv):
     return ("cash" if inv.payment_type == "cash" else "credit"), None
 
 PROFIT_PERM = "trade.approve_saleinvoice"
+MAX_DISCOUNT_PCT = Decimal("10")          # أقصى خصم لكل المستخدمين ما عدا مدير الحسابات
+
+
+def can_big_discount(user):
+    return user.is_superuser or user.has_perm(PROFIT_PERM)
+
+
+def discount_error(user, gross, discount, percent=None):
+    """رسالة لو الخصم أكتر من 10% ومش مدير الحسابات"""
+    if can_big_discount(user) or not gross:
+        return ""
+    pct = percent if percent else (discount * 100 / gross)
+    if pct > MAX_DISCOUNT_PCT:
+        return f"أقصى خصم {MAX_DISCOUNT_PCT:.0f}% (الخصم ده {pct:.1f}%). خصم أكبر من مدير الحسابات بس"
+    return ""
+
+
+def customer_credit_balance(customer):
+    """رصيد العميل اللي ليه عندنا (موجب = ليه)"""
+    if customer is None:
+        return Decimal("0")
+    bal = Customer.objects.with_balance().get(pk=customer.pk).balance
+    return max(Decimal("0"), -bal)
 
 
 def can_see_profit(user):
@@ -166,6 +189,22 @@ class SaleItemFormSet(BaseInlineFormSet):
             have = avail.get(v.pk, 0) if avail is not None else v.quantity
             if need[v.pk] > have:
                 form.add_error("quantity", f"الرصيد {where} {max(have, 0)} بس")
+        gross = sum(((f.cleaned_data.get("quantity") or 0) * (f.cleaned_data.get("unit_price") or 0)
+                     for f in self.forms if getattr(f, "cleaned_data", None) and not f.cleaned_data.get("DELETE")
+                     and f.instance.variant_id), Decimal("0"))
+        pct = getattr(inv, "discount_percent", None)
+        disc = (gross * pct / 100).quantize(Decimal("0.01")) if pct else (inv.discount or Decimal("0"))
+        user = getattr(inv, "_request_user", None)
+        if user is not None:
+            err = discount_error(user, gross, disc, pct)
+            if err:
+                raise ValidationError(err)
+        if getattr(inv, "_pay_method", "") == SETTLE and inv.customer_id:
+            credit = customer_credit_balance(inv.customer)
+            net = gross - disc
+            if net > credit:
+                raise ValidationError(f"التسوية من رصيد العميل: رصيده عندنا {credit:,.2f} بس والفاتورة {net:,.2f}. "
+                                      "قلّل الفاتورة أو اختار نوع تاني")
 
 
 class SaleItemInline(admin.TabularInline):
@@ -212,6 +251,7 @@ class SaleInvoiceForm(forms.ModelForm):
         if self.instance.pk and self.instance.is_confirmed:
             return data
         method, box = data.get("pay_method"), data.get("pay_box")
+        self.instance._pay_method = method
         if method in ACCOUNT_METHODS:
             if not customer:
                 self.add_error("customer", f"{ACCOUNT_METHODS[method]}: اختار العميل")
@@ -286,17 +326,37 @@ confirm_sales.short_description = "تأكيد الفواتير المحددة (�
 confirm_sales.allowed_permissions = ("change",)
 
 
+def cancel_sales(modeladmin, request, queryset):
+    """إلغاء: الكمية بترجع للمخزن والفلوس بتتسحب من الخزن (لمدير الحسابات)"""
+    from .models import cancel_sale_invoice
+    if not can_big_discount(request.user):
+        messages.error(request, "إلغاء الفواتير لمدير الحسابات بس")
+        return
+    for inv in queryset:
+        try:
+            cancel_sale_invoice(inv, request.user, "من لوحة الإدارة")
+            messages.success(request, f"اتلغت {inv}: الكمية رجعت والفلوس اتسحبت من الخزن")
+        except ValidationError as e:
+            messages.error(request, f"{inv}: {' '.join(e.messages)}")
+
+
+cancel_sales.short_description = "إلغاء الفواتير المحددة (ترجّع الكمية والفلوس)"
+cancel_sales.allowed_permissions = ("change",)
+
+
 class StatusFilter(admin.SimpleListFilter):
     title = "الحالة"
     parameter_name = "status"
 
     def lookups(self, request, model_admin):
-        return [("draft", "مسودة"), ("pending", "مستنية موافقة"), ("done", "مؤكدة")]
+        return [("draft", "مسودة"), ("pending", "مستنية موافقة"), ("done", "مؤكدة"), ("cancelled", "ملغية")]
 
     def queryset(self, request, queryset):
         v = self.value()
+        if v == "cancelled":
+            return queryset.filter(is_cancelled=True)
         if v == "draft":
-            return queryset.filter(is_confirmed=False).exclude(approval="pending")
+            return queryset.filter(is_confirmed=False, is_cancelled=False).exclude(approval="pending")
         if v == "pending":
             return queryset.filter(approval="pending")
         if v == "done":
@@ -312,7 +372,18 @@ def make_admin(confirm_action):
         search_fields = ("customer__name", "customer__phone", "=id")
         date_hierarchy = "date"
         inlines = [SaleItemInline]
-        actions = [confirm_sales, _export_sales]
+        actions = [confirm_sales, cancel_sales, _export_sales]
+
+        def has_delete_permission(self, request, obj=None):
+            # الفاتورة المؤكدة أو الملغية مش بتتمسح (المسح مش بيرجّع الكمية ولا الفلوس): استخدم "إلغاء"
+            if obj is not None and (obj.is_confirmed or obj.is_cancelled):
+                return False
+            return super().has_delete_permission(request, obj)
+
+        def get_actions(self, request):
+            actions = super().get_actions(request)
+            actions.pop("delete_selected", None)        # المسح الجماعي ممكن يمسح مؤكدة من غير ما يرجّع حاجة
+            return actions
 
         def get_list_display(self, request):
             cols = ["id", "customer", "date", "channel", "pay_col", "total"]
@@ -347,6 +418,16 @@ def make_admin(confirm_action):
         def formfield_for_dbfield(self, db_field, request, **kwargs):
             return _no_icons(super().formfield_for_dbfield(db_field, request, **kwargs))
 
+        def get_form(self, request, obj=None, **kwargs):
+            form = super().get_form(request, obj, **kwargs)
+            form.request_user = request.user
+            return form
+
+        def save_form(self, request, form, change):
+            obj = super().save_form(request, form, change)
+            obj._request_user = request.user           # عشان حد الخصم في البنود
+            return obj
+
         def save_model(self, request, obj, form, change):
             if obj.customer_id and obj.customer.seller_id:
                 obj.seller_id = obj.customer.seller_id
@@ -360,6 +441,9 @@ def make_admin(confirm_action):
             inv = form.instance
             if inv.is_confirmed:
                 return
+            if inv.discount_percent:                       # خصم النسبة بيتحول مبلغ يبان في الفاتورة
+                inv.apply_percent()
+                inv.save(update_fields=["discount"])
             total = inv.total
             method = form.cleaned_data.get("pay_method")
             if method in ACCOUNT_METHODS:

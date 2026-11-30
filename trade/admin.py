@@ -347,7 +347,7 @@ class PurchaseReturnAdmin(admin.ModelAdmin):
     search_fields = ("supplier__name", "=id")
     date_hierarchy = "date"
     inlines = [PurchaseReturnItemInline]
-    actions = [_confirm_returns]
+    actions = []              # التأكيد بيتعمل من المخزن ("استلام المرتجعات")
     readonly_fields = ("is_confirmed",)
     change_form_template = "admin/trade/purchasereturn/change_form.html"
 
@@ -383,7 +383,7 @@ class SaleReturnAdmin(admin.ModelAdmin):
     list_display = ("id", "invoice", "date", "refund_mode", "refund_box", "total", "is_confirmed")
     list_filter = ("refund_mode", "is_confirmed")
     inlines = [SaleReturnItemInline]
-    actions = [_confirm_returns]
+    actions = []              # التأكيد بيتعمل من المخزن ("استلام المرتجعات")
     readonly_fields = ("is_confirmed", "discount_note")
     change_form_template = "admin/trade/salereturn/change_form.html"
     form = _ret.SaleReturnForm

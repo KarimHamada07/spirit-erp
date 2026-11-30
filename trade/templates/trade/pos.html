@@ -216,7 +216,7 @@
             <div class="disc-row">
               <input id="discount" type="number" min="0" step="0.01" value="0" class="form-control" aria-label="الخصم بالمبلغ" data-tip="الخصم بالمبلغ">
               <span style="align-self:center">ج.م</span>
-              <input id="disc-pct" type="number" min="0" max="100" step="0.01" placeholder="0" class="form-control" aria-label="الخصم بالنسبة" data-tip="الخصم بالنسبة من إجمالي الفاتورة">
+              <input id="disc-pct" type="number" min="0" max="{{ max_discount }}" step="0.01" placeholder="0" class="form-control" aria-label="الخصم بالنسبة" data-tip="الخصم بالنسبة من إجمالي الفاتورة (أقصى {{ max_discount }}%)">
               <span style="align-self:center">%</span>
             </div>
           </div>
@@ -307,7 +307,7 @@
   var elPct = document.getElementById("disc-pct"), discType = "amount";
   function gross() { var t = 0; Object.keys(cart).forEach(function (id) { t += cart[id].qty * cart[id].price; }); return t; }
   function discountAmount(sum) {
-    if (discType === "percent") return Math.round(sum * Math.min(parseFloat(elPct.value) || 0, 100)) / 100;
+    if (discType === "percent") return Math.round(sum * Math.min(parseFloat(elPct.value) || 0, {{ max_discount }})) / 100;
     return parseFloat(elDiscount.value) || 0;
   }
   function syncDiscount() {
@@ -415,7 +415,7 @@
       var modelHit = !f || (v.name + " " + v.code).toLowerCase().indexOf(f) !== -1;
       if (!modelHit && (label(v) + " " + v.code).toLowerCase().indexOf(f) === -1) return;
       var key = v.code + "|" + v.name, g = byCode[key];
-      if (!g) { g = byCode[key] = {name: v.name, code: v.code, items: []}; groups.push(g); }
+      if (!g) { g = byCode[key] = {name: v.name, code: v.code, img: v.img, items: []}; groups.push(g); }
       g.items.push(v);
     });
     var html = "";
@@ -425,7 +425,8 @@
       var held = g.items.reduce(function (t, v) { return t + (v.held || 0); }, 0);
       var one = g.items.length === 1 ? g.items[0] : null;
       html += '<div class="pm' + (one ? " one" : "") + '"' + (one ? ' data-id="' + one.id + '" role="button" tabindex="0"' : "") + ">" +
-        '<div class="pm-head"><div><div class="name">' + esc(g.name) + '</div><div class="code">' + esc(g.code) +
+        '<div class="pm-head">' + (g.img ? '<img src="' + esc(g.img) + '" alt="" loading="lazy" style="width:46px;height:54px;object-fit:cover;border-radius:8px;margin-left:8px">' : "") +
+        '<div style="flex:1"><div class="name">' + esc(g.name) + '</div><div class="code">' + esc(g.code) +
         " · " + stock + ' متاح' + (held ? ' <span style="color:#b26a00" data-tip="قطع في أوردرات أونلاين في الشحن: مش متاحة للبيع">· ' + held + ' هولد 🚚</span>' : "") + '</div></div><b class="pm-price">' + money(lo) + (hi > lo ? " – " + money(hi) : "") + "</b></div>" +
         seriesButtons(g) + '<div class="pm-chips">' + g.items.map(function (v) {
           var t = v.size + (v.color ? " · " + v.color : "");

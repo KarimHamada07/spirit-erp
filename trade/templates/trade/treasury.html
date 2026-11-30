@@ -15,6 +15,10 @@
 
 <div class="row">
   <div class="col-lg-4">
+    <div class="box-card" style="background:#000;color:#fff;border-color:#000">
+      <div><b>إجمالي الخزن</b> <small style="opacity:.8">({{ boxes|length }} خزنة)</small></div>
+      <div class="bal" style="color:#fff">{{ boxes_total|floatformat:2|intcomma }}</div>
+    </div>
     {% for row in boxes %}
     <a href="?box={{ row.box.pk }}" style="color:inherit;text-decoration:none">
     <div class="box-card">

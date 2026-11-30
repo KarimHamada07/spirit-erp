@@ -17,9 +17,9 @@
 <p class="text-muted">الحالة: <b>{{ count.get_status_display }}</b> — بدأه {{ count.created_by|default:"" }} {{ count.created_at|date:"d/m H:i" }}</p>
 {% if count.status == "applied" %}
 <div class="card"><div class="card-body p-0"><div class="table-responsive"><table class="table mb-0">
-  <thead><tr><th>الصنف</th><th>كان في السيستم</th><th>اتعد</th><th>الفرق</th></tr></thead>
-  {% for ln in applied_lines %}<tr><td>{{ ln.variant }}</td><td>{{ ln.expected }}</td><td>{{ ln.counted }}</td>
-    <td><span class="{% if ln.diff > 0 %}diff-plus{% elif ln.diff < 0 %}diff-minus{% endif %}">{% if ln.diff > 0 %}+{% endif %}{{ ln.diff }}</span></td></tr>{% endfor %}
+  <thead><tr><th>الصنف</th>{% if not blind %}<th>كان في السيستم</th>{% endif %}<th>اتعد</th>{% if not blind %}<th>الفرق</th>{% endif %}</tr></thead>
+  {% for ln in applied_lines %}<tr><td>{{ ln.variant }}</td>{% if not blind %}<td>{{ ln.expected }}</td>{% endif %}<td>{{ ln.counted }}</td>
+    {% if not blind %}<td><span class="{% if ln.diff > 0 %}diff-plus{% elif ln.diff < 0 %}diff-minus{% endif %}">{% if ln.diff > 0 %}+{% endif %}{{ ln.diff }}</span></td>{% endif %}</tr>{% endfor %}
 </table></div></div></div>
 {% else %}
 <div class="sc-tools">
@@ -27,9 +27,9 @@
   <label class="d-flex align-items-center" style="gap:6px;margin:0"><input type="checkbox" id="sc-only"> المعدود بس</label>
 </div>
 <div class="table-responsive"><table class="table table-sm" id="sc-table">
-  <thead><tr><th>الصنف</th><th>الكود</th><th>في السيستم</th><th>اتعد</th><th>الفرق</th></tr></thead><tbody></tbody></table></div>
+  <thead><tr><th>الصنف</th><th>الكود</th>{% if not blind %}<th>في السيستم</th>{% endif %}<th>اتعد</th>{% if not blind %}<th>الفرق</th>{% endif %}</tr></thead><tbody></tbody></table></div>
 <div class="sc-sum">
-  <span>اتعد <b id="sc-n">0</b> صنف · الفرق <b id="sc-d">0</b> قطعة (<b id="sc-v">0.00</b> بالتكلفة)</span>
+  <span>اتعد <b id="sc-n">0</b> صنف{% if not blind %} · الفرق <b id="sc-d">0</b> قطعة (<b id="sc-v">0.00</b> بالتكلفة){% endif %}</span>
   {% if editable %}
   {% if can_apply %}<form method="post" action="{% url 'stock_count_action' count.pk %}" data-confirm="الكميات في السيستم هتبقى اللي اتعد للأصناف اللي عديتها. متأكد؟" data-confirm-title="تطبيق الجرد">{% csrf_token %}
     <button name="action" value="apply" class="btn btn-primary" data-tip="يخلي كمية كل صنف اتعد = اللي عديته">طبّق على المخزون</button></form>{% endif %}
@@ -43,14 +43,17 @@
 <script>
 (function () {
   var V = JSON.parse(document.getElementById("sc-data").textContent), EDIT = {{ editable|yesno:"true,false" }};
+  var BLIND = {{ blind|yesno:"true,false" }};   // الموظف بيعد من غير ما يشوف رصيد السيستم
   var tbody = document.querySelector("#sc-table tbody"), search = document.getElementById("sc-search");
   var url = "{% url 'stock_count_set' count.pk %}", csrf = "{{ csrf_token }}";
   function lbl(v) { return v.name + " — " + v.size + (v.color ? " — " + v.color : ""); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
   function sums() {
     var n = 0, d = 0, val = 0;
-    V.forEach(function (v) { if (v.counted !== null) { n++; d += v.counted - v.system; val += (v.counted - v.system) * v.cost; } });
-    document.getElementById("sc-n").textContent = n; document.getElementById("sc-d").textContent = (d > 0 ? "+" : "") + d;
+    V.forEach(function (v) { if (v.counted !== null) { n++; if (!BLIND) { d += v.counted - v.system; val += (v.counted - v.system) * v.cost; } } });
+    document.getElementById("sc-n").textContent = n;
+    if (BLIND) return;
+    document.getElementById("sc-d").textContent = (d > 0 ? "+" : "") + d;
     document.getElementById("sc-v").textContent = val.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
   }
   function render() {
@@ -61,9 +64,9 @@
     }).slice(0, 200);
     tbody.innerHTML = list.map(function (v) {
       var diff = v.counted === null ? "" : v.counted - v.system;
-      return '<tr data-id="' + v.id + '" class="' + (v.counted !== null ? "done" : "") + '"><td>' + esc(lbl(v)) + "</td><td>" + esc(v.code) + "</td><td>" + v.system + "</td>" +
+      return '<tr data-id="' + v.id + '" class="' + (v.counted !== null ? "done" : "") + '"><td>' + esc(lbl(v)) + "</td><td>" + esc(v.code) + "</td>" + (BLIND ? "" : "<td>" + v.system + "</td>") +
         '<td><input type="number" min="0" class="form-control form-control-sm" value="' + (v.counted === null ? "" : v.counted) + '"' + (EDIT ? "" : " disabled") + "></td>" +
-        '<td class="' + (diff > 0 ? "diff-plus" : diff < 0 ? "diff-minus" : "") + '">' + (diff === "" ? "—" : (diff > 0 ? "+" : "") + diff) + "</td></tr>";
+        (BLIND ? "" : '<td class="' + (diff > 0 ? "diff-plus" : diff < 0 ? "diff-minus" : "") + '">' + (diff === "" ? "—" : (diff > 0 ? "+" : "") + diff) + "</td>") + "</tr>";
     }).join("") || '<tr><td colspan="5" class="text-muted p-3">مفيش أصناف بالبحث ده.</td></tr>';
     sums();
   }

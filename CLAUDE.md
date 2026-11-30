@@ -118,6 +118,7 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
   البيع `31`+رقمها، وأوردر الأونلاين `32`+رقمه (أرقام بس عشان الكيبورد العربي). الملصقات `labels.py` + `barcode_views.barcode_labels`
   (من الموديل أو فاتورة التوريد). `ui.js` بيلقط الإسكانر بره الخانات ويبعت `erp-scan` (نقطة البيع بتمسكه: قطعة في القطاعي،
   سيري في الجملة) وإلا بيفتح `/scan/?c=`. الوسم `{% barcode %}` في `templatetags/barcode_tags.py`.
+  ورق استيكر A4 على برنتر عادي `labels.SHEETS` (44 ملصق 48.5×25.4، بداية من ملصق رقم + زق بالمللي بيتفتكر في localStorage).
   بوالص الأونلاين `online_views.online_print` (3 في ورقة A4).
 - تكلفة القطعة `ClothingModel.unit_cost` من تكويد الصنف: `Variant.cost_basis` = `avg_cost` ولو صفر = `unit_cost` (بتتثبت
   وقت البيع). صفحة الصنف بتعرض المكسب قطاعي/جملة/سيري (`coding_views.item_margins`). ربحية التجار
@@ -127,6 +128,13 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
 - الأونلاين: الربح بيتحسب بـ `OnlineOrder.status_at` (يوم التحصيل/المرتجع)، مش `updated_at`.
 - أوامر: `nightly` (3 الفجر: نسخة + ملخص + النسخة لتليجرام)، `backup_db`، `debt_reminders`، `stock_alerts`،
   `telegram_test`.
+- المرتجعات (عميل/مورد) ليها `warehouse` (فاضي = الرئيسي): المحاسب يعملها في لوحة الإدارة من غير تأكيد، والمخزن يأكدها
+  من `dispatch_views.return_receipts` (صلاحية `receive_return`، `received_by`).
+- إلغاء فاتورة البيع `cancel_sale_invoice` (أكشن `cancel_sales` لـ `approve_saleinvoice` بس): بيرجّع المخزون ويعكس الفلوس
+  (`CashEntry` بالسالب) وبيمسح الدفعات؛ الفاتورة المؤكدة/الملغية مابتتمسحش. الخصم أقصاه 10% (`sale_admin.MAX_DISCOUNT_PCT`)
+  لغير مدير الحسابات، والتسوية مش أكتر من رصيد العميل اللي عندنا (`customer_credit_balance`).
+- رصيد الإجازات `EmployeeProfile.annual_leave_days` + `models.leave_balance(user, year)`. الجرد أعمى لغير مدير الحسابات،
+  وقيم المخزون والمكسب في تكويد الصنف لمدير الحسابات بس.
 
 ## اتفاقيات
 - اللغة عربي بس (`LANGUAGES = [("ar", ...)]`) مهما كانت لغة الموبايل. الكلام اللي Jazzmin/Django ما ترجموهوش

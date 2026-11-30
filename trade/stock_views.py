@@ -32,6 +32,11 @@ def _size_key(variant):
         return (2, 0, s, variant.color)
 
 
+def _show_values(user):
+    """قيم المخزون والتكلفة والأسعار لمدير الحسابات بس"""
+    return user.is_superuser or user.has_perm("trade.approve_saleinvoice")
+
+
 @staff_member_required
 def inventory(request):
     if not request.user.has_perm("trade.view_variant"):
@@ -53,9 +58,14 @@ def inventory(request):
     cat = request.GET.get("cat", "")
     all_items = list(models_qs)
     from .holds import held_by_model
+    from .models import ProductImage
     held = held_by_model()
+    thumbs = {}
+    for img in ProductImage.objects.order_by("sort", "id"):
+        thumbs.setdefault(img.model_id, img.thumb_url)
     for m in all_items:
         m.held = held.get(m.pk, 0)
+        m.thumb = thumbs.get(m.pk, "")
     counts = {}
     for m in all_items:
         counts[m.category] = counts.get(m.category, 0) + m.total_qty
@@ -78,6 +88,7 @@ def inventory(request):
         "grand_value": sum((m.stock_value for m in items), Decimal("0")),
         "models_count": len(items),
         "low_total": sum(m.low_variants for m in items),
+        "show_values": _show_values(request.user),
     }
     return render(request, "trade/inventory.html", context)
 
@@ -126,6 +137,7 @@ def inventory_detail(request, pk):
         "total_qty": total_qty,
         "total_held": sum(h["total"] for h in held.values()),
         "warehouses": whs,
+        "show_values": _show_values(request.user),
         "total_value": sum((r["value"] for r in rows), Decimal("0")),
         "low_limit": model.low_stock_level,
     }

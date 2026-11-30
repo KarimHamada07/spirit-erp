@@ -44,10 +44,10 @@
     <div class="kpi bg-k2"><div class="label">عدد الموديلات</div>
       <div class="value">{{ models_count }}</div></div>
   </div>
-  <div class="col-lg-3 col-6">
+  {% if show_values %}<div class="col-lg-3 col-6">
     <div class="kpi bg-k3"><div class="label">قيمة المخزون (بالتكلفة)</div>
       <div class="value">{{ grand_value|floatformat:2|intcomma }}</div></div>
-  </div>
+  </div>{% endif %}
   <div class="col-lg-3 col-6">
     <div class="kpi bg-k4"><div class="label">مقاسات قاربت على النفاد</div>
       <div class="value">{{ low_total }}</div></div>
@@ -68,13 +68,14 @@
   <div class="col-xl-3 col-lg-4 col-md-6 inv-item"
        data-name="{{ m.name|lower }} {{ m.code|lower }}">
     <a href="{% url 'inventory_detail' m.pk %}" class="inv-card{% if not m.is_active %} inactive{% endif %}">
+      {% if m.thumb %}<img src="{{ m.thumb }}" alt="" loading="lazy" style="float:left;width:52px;height:62px;object-fit:cover;border-radius:8px;margin-right:8px">{% endif %}
       <div class="name">{{ m.name }}</div>
       <div class="code">{{ m.code }}{% if m.category %} · {{ m.get_category_display }}{% endif %}{% if not m.is_active %} · غير نشط{% endif %}</div>
       <div class="qty">{{ m.total_qty|intcomma }} <small style="font-size:15px">قطعة متاحة</small></div>
       {% if m.held %}<div class="meta" style="color:#b26a00">🚚 {{ m.held }} هولد في الشحن</div>{% endif %}
       <div class="meta">{{ m.variants_count }} مقاس/لون
         {% if m.low_variants %}· <span class="text-danger">{{ m.low_variants }} منخفض أو نافد</span>{% endif %}</div>
-      <div class="meta">القيمة: {{ m.stock_value|floatformat:2|intcomma }}</div>
+      {% if show_values %}<div class="meta">القيمة: {{ m.stock_value|floatformat:2|intcomma }}</div>{% endif %}
     </a>
   </div>
   {% empty %}

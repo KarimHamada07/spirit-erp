@@ -45,11 +45,14 @@ def stock_count_detail(request, pk):
     lines = {ln.variant_id: ln for ln in c.lines.all()}
     variants = list(Variant.objects.filter(model__is_active=True).select_related("model")
                     .order_by("model__name", "size", "color"))
+    # الأصناف اللي ليها رصيد (أو اتعدت قبل كده)، والموظف بيعد من غير ما يشوف رصيد السيستم
+    blind = not (request.user.is_superuser or request.user.has_perm("trade.approve_saleinvoice"))
+    variants = [v for v in variants if v.quantity > 0 or v.pk in lines]
     data = [{"id": v.pk, "name": v.model.name, "code": v.model.code, "size": v.size, "color": v.color,
-             "system": v.quantity, "counted": lines[v.pk].counted if v.pk in lines else None,
-             "cost": float(v.avg_cost)} for v in variants]
+             "system": None if blind else v.quantity, "counted": lines[v.pk].counted if v.pk in lines else None,
+             "cost": 0 if blind else float(v.avg_cost)} for v in variants]
     return render(request, "trade/stock_count_detail.html", {
-        **admin.site.each_context(request), "title": c.name, "count": c, "variants": data,
+        **admin.site.each_context(request), "title": c.name, "count": c, "variants": data, "blind": blind,
         "editable": c.status == StockCount.DRAFT and request.user.has_perm("trade.change_stockcount"),
         "can_apply": request.user.has_perm("trade.apply_stockcount"),
         "can_delete": c.status != StockCount.APPLIED and request.user.has_perm("trade.delete_stockcount"),

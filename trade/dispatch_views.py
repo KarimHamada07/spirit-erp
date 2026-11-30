@@ -137,3 +137,46 @@ def deliveries(request):
     done = [i for i in qs if i.is_confirmed][:20]
     return render(request, "trade/deliveries.html", {
         **admin.site.each_context(request), "title": "فواتير من المخزن", "open": open_, "done": done})
+
+
+
+# ---------------------------------------------------------------- استلام المرتجعات (المخزن)
+@staff_member_required
+def return_receipts(request):
+    """مرتجعات العملاء والموردين اللي المحاسب عملها ومستنية المخزن يستلم/يسلّم ويأكد"""
+    from .models import PurchaseReturn, SaleReturn
+    _need(request.user, "trade.receive_return")
+    if request.method == "POST":
+        kind, pk = request.POST.get("kind"), request.POST.get("pk")
+        model = SaleReturn if kind == "sale" else PurchaseReturn
+        ret = get_object_or_404(model, pk=pk, is_confirmed=False)
+        try:
+            ret.confirm()
+            ret.received_by = request.user
+            ret.save(update_fields=["received_by"])
+            where = ret.warehouse or "المخزن الرئيسي"
+            if kind == "sale":
+                msg = f"📥 المخزن استلم مرتجع عميل #{ret.pk} (فاتورة #{ret.invoice_id}) في {where} — {ret.total:,.2f}"
+            else:
+                msg = f"📤 المخزن سلّم مرتجع مورد #{ret.pk} لـ {ret.supplier} من {where} — {ret.total:,.2f}"
+            log_event(msg, user=request.user)
+            messages.success(request, msg.split(" ", 1)[1])
+        except ValidationError as e:
+            messages.error(request, " ".join(e.messages))
+        return redirect("return_receipts")
+    sales = (SaleReturn.objects.filter(is_confirmed=False).select_related("invoice__customer", "warehouse",
+                                                                           "created_by")
+             .prefetch_related("items__sale_item__variant__model").order_by("id"))
+    purchases = (PurchaseReturn.objects.filter(is_confirmed=False).select_related("supplier", "warehouse")
+                 .prefetch_related("items__variant__model").order_by("id"))
+    rows = []
+    for r in sales:
+        rows.append({"kind": "sale", "ret": r, "title": f"مرتجع عميل #{r.pk} — {r.invoice.customer.name if r.invoice.customer_id else 'عميل نقدي'}",
+                     "action": "استلمت البضاعة", "where": r.warehouse or "المخزن الرئيسي",
+                     "items": [(i.sale_item.variant, i.quantity) for i in r.items.all()]})
+    for r in purchases:
+        rows.append({"kind": "purchase", "ret": r, "title": f"مرتجع مورد #{r.pk} — {r.supplier}",
+                     "action": "سلّمت البضاعة للمورد", "where": r.warehouse or "المخزن الرئيسي",
+                     "items": [(i.variant, i.quantity) for i in r.items.all()]})
+    return render(request, "trade/return_receipts.html", {
+        **admin.site.each_context(request), "title": "استلام المرتجعات", "rows": rows})

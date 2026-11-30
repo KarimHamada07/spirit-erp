@@ -135,6 +135,7 @@ urlpatterns = [
     path("stock/dispatch/print/", dispatch_views.dispatch_print, name="dispatch_print"),
     path("stock/dispatch/<int:pk>/action/", dispatch_views.dispatch_action, name="dispatch_action"),
     path("stock/requests/", dispatch_views.prep_requests, name="prep_requests"),
+    path("stock/returns/", dispatch_views.return_receipts, name="return_receipts"),
     path("sales/deliveries/", dispatch_views.deliveries, name="deliveries"),
     path("scan/", barcode_views.scan_open, name="scan_open"),
     path("coding/item/<int:pk>/", coding_views.code_item, name="code_item_edit"),
