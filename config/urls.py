@@ -4,7 +4,7 @@ from django.contrib import admin
 from django.urls import include, path
 from django.views.generic import RedirectView
 
-from trade.activity_views import activity, activity_ack, activity_feed
+from trade.activity_views import activity, activity_ack, activity_feed, activity_photo
 from trade.reset_views import reset_data_page
 from trade.icon_views import apple_touch_icon
 from trade.custody_views import (clearance_request, clearance_review, clearance_screenshot,
@@ -69,6 +69,7 @@ urlpatterns = [
     path("activity/", activity, name="activity"),
     path("system/reset/", reset_data_page, name="reset_data"),
     path("activity/feed/", activity_feed, name="activity_feed"),
+    path("activity/photo/<str:token>/", activity_photo, name="activity_photo"),
     path("activity/ack/", activity_ack, name="activity_ack"),
     path("custody/", custody, name="custody"),
     path("custody/settle/", custody_settle, name="custody_settle"),

@@ -170,7 +170,11 @@ def leaves(request):
         "mine": LeaveRequest.objects.filter(user=request.user).select_related("reviewed_by")[:30],
         "pending": pending,
         "approver": approver, "kinds": LeaveRequest.KINDS, "today": timezone.localdate().isoformat(),
-        "balance": leave_balance(request.user)})
+        "bals": [
+            {"label": "الإجازة الشهرية (الشهر ده)", "tip": "رصيد الإجازة الشهرية للشهر الحالي",
+             "bal": leave_balance(request.user, kind="monthly")},
+            {"label": f"الإجازة السنوية {timezone.localdate().year}", "tip": "رصيد الإجازة السنوية للسنة دي",
+             "bal": leave_balance(request.user)}]})
 
 
 @staff_member_required
@@ -197,11 +201,15 @@ def leave_request(request):
             messages.error(request, "اكتب عدد ساعات الإذن")
             return redirect("leaves")
         d2 = d1
-    if kind == "annual":
-        bal = leave_balance(request.user, d1.year)
+    if kind in ("annual", "monthly"):
+        if kind == "monthly" and (d1.year, d1.month) != (d2.year, d2.month):
+            messages.error(request, "الإجازة الشهرية لازم تبقى في نفس الشهر (اعمل طلب لكل شهر)")
+            return redirect("leaves")
+        bal = leave_balance(request.user, d1.year, d1.month, kind=kind)
         days = (d2 - d1).days + 1
-        if days > bal["left"] - bal["pending"]:
-            messages.error(request, f"رصيد إجازاتك الاعتيادية {bal['left'] - bal['pending']} يوم بس "
+        if bal["allowed"] is not None and days > bal["left"] - bal["pending"]:
+            label = "الشهرية" if kind == "monthly" else "السنوية"
+            messages.error(request, f"رصيد إجازتك {label} {max(bal['left'] - bal['pending'], 0)} يوم بس "
                                     f"(من {bal['allowed']}، اتاخد {bal['taken']}"
                                     + (f" ومستني {bal['pending']}" if bal["pending"] else "") + f") والطلب {days} يوم")
             return redirect("leaves")

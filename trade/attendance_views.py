@@ -68,7 +68,7 @@ def punch(request):
     where = (f"في {a.workplace}" if a.inside else
              (f"⚠️ برا مكان الشغل ({a.distance_m} متر من {a.workplace})" if a.workplace else "⚠️ مفيش مكان شغل متحدد"))
     log_event(f"{'🟢' if kind == 'in' else '🔴'} {a.get_kind_display()}: {who} — {when}\n{where}\n{a.map_url}",
-              user=request.user)
+              user=request.user, photo=a.photo.name)
     return JsonResponse({"ok": True, "kind": a.get_kind_display(), "time": when, "inside": a.inside,
                          "where": where})
 
