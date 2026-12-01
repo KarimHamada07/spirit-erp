@@ -278,9 +278,11 @@ html #erp-bottom #erp-bottom-menu { position: relative; }
 html #erp-bottom #erp-bottom-menu .erp-count { position: absolute; top: 4px; left: calc(50% - 22px); margin: 0; height: 18px; line-height: 18px; min-width: 18px; padding: 0 5px; }
 
 /* ===== صفحات أكتر ===== */
-html #jazzy-sidebar .erp-more-btn { background: none; border: 0; color: inherit; text-align: start; display: flex; align-items: center; gap: 4px; cursor: pointer; }
+html #jazzy-sidebar .erp-more-btn { background: none; border: 0; color: #fff; text-align: start; display: flex; align-items: center; gap: 4px; cursor: pointer; }
 html #jazzy-sidebar .erp-more-btn p { flex: 1; display: flex; justify-content: space-between; align-items: center; margin: 0; }
 html #jazzy-sidebar .erp-more-arrow { font-size: 11px; opacity: .6; transition: transform .2s; }
+html #jazzy-sidebar .erp-more-btn:hover, html #jazzy-sidebar .erp-more-btn:focus { color: #fff; background: rgba(255,255,255,.08); }
+html #jazzy-sidebar .erp-more-btn .nav-icon { color: inherit; }
 html #jazzy-sidebar .erp-more.open .erp-more-arrow { transform: rotate(180deg); }
 html #jazzy-sidebar .erp-more-list { display: none; padding: 0; }
 html #jazzy-sidebar .erp-more.open .erp-more-list { display: block; }
