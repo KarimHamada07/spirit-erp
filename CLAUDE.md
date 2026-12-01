@@ -126,7 +126,8 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
 - الهولد (`holds.py`): أوردر الأونلاين بيخصم من `Variant.quantity` (المتاح) أول ما يتسجل، والقطع اللي في أوردرات
   متجهزة/اتشحنت بتظهر "هولد في الشحن" في المخزون ونقطة البيع وتكويد الصنف؛ التحصيل بيخرّجها، والمرتجع بيرجعها للمتاح.
 - الأونلاين: الربح بيتحسب بـ `OnlineOrder.status_at` (يوم التحصيل/المرتجع)، مش `updated_at`.
-- أوامر: `nightly` (3 الفجر: نسخة + ملخص + النسخة لتليجرام)، `backup_db`، `debt_reminders`، `stock_alerts`،
+- أوامر: `reset_test_data --yes [--keep-parties]` (يمسح بيانات التجربة ويسيب المستخدمين والصلاحيات والإعدادات `KEEP`، بعد نسخة احتياطية)،
+  `nightly` (3 الفجر: نسخة + ملخص + النسخة لتليجرام)، `backup_db`، `debt_reminders`، `stock_alerts`،
   `telegram_test`.
 - المرتجعات (عميل/مورد) ليها `warehouse` (فاضي = الرئيسي): المحاسب يعملها في لوحة الإدارة من غير تأكيد، والمخزن يأكدها
   من `dispatch_views.return_receipts` (صلاحية `receive_return`، `received_by`).

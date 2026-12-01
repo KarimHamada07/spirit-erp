@@ -1,5 +1,6 @@
 """المبيعات الجديدة: نوع الفاتورة والتسليم وطرق السداد (ومنها من الحساب)، حد الائتمان وتغيير التاريخ بموافقة
 مدير الحسابات، المرتجع بالعميل والصنف (FIFO على الفواتير)، وكشف الحساب بالإجماليات."""
+import io
 import json
 from datetime import timedelta
 from decimal import Decimal
@@ -640,3 +641,27 @@ class ReturnReceiptAndCancelTests(SalesBase):
                          (50, D("0"), D("0")))
         self.assertContains(self.boss.get(reverse("sale_print", args=[inv.pk])), "ملغية")
         self.assertEqual(self.boss.post(reverse("admin:trade_saleinvoice_delete", args=[inv.pk]), {"post": "yes"}).status_code, 403)
+
+
+class ResetTestDataTests(SalesBase):
+    def test_reset_keeps_users_and_settings(self):
+        from django.contrib.auth.models import Group, User
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from trade.models import ActivityLog, CashEntry, Supplier, Warehouse
+        r = self.sell(self.sales, 2, [{"box": self.box.pk, "amount": 1000}])
+        self.assertTrue(r.json()["ok"], r.content)
+        Supplier.objects.create(name="مورد")
+        users, groups, boxes = User.objects.count(), Group.objects.count(), CashBox.objects.count()
+        with self.assertRaises(CommandError):                   # من غير --yes مفيش حاجة بتتمسح
+            call_command("reset_test_data", stdout=io.StringIO())
+        self.assertTrue(SaleInvoice.objects.exists())
+        call_command("reset_test_data", "--yes", "--keep-parties", "--no-backup", stdout=io.StringIO())
+        self.assertFalse(SaleInvoice.objects.exists() or Variant.objects.exists() or CashEntry.objects.exists()
+                         or ActivityLog.objects.exists())
+        self.assertTrue(Customer.objects.exists() and Supplier.objects.exists())
+        call_command("reset_test_data", "--yes", "--no-backup", stdout=io.StringIO())
+        self.assertFalse(Customer.objects.exists() or Supplier.objects.exists())
+        self.assertEqual((User.objects.count(), Group.objects.count(), CashBox.objects.count()), (users, groups, boxes))
+        self.assertTrue(Warehouse.objects.exists() and Seller.objects.exists())
+        self.assertTrue(self.boss_u.has_perm("trade.approve_saleinvoice"))
