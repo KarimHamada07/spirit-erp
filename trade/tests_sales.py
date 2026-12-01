@@ -715,3 +715,13 @@ class ResetPageTests(SalesBase):
         self.assertTrue(Customer.objects.exists())
         self.assertTrue(User.objects.filter(username="root").exists() and User.objects.filter(username="boss").exists())
         self.assertIn("اتمسحت بيانات التجربة", ActivityLog.objects.get().text)
+
+
+class ItemCodeEverywhereTests(SalesBase):
+    def test_variant_name_has_code_in_purchase_invoice(self):
+        from trade.models import PurchaseInvoice, PurchaseItem, Supplier
+        self.assertTrue(str(self.v).startswith("H-1 — هودي"))
+        inv = PurchaseInvoice.objects.create(supplier=Supplier.objects.create(name="مصنع"), date=timezone.localdate())
+        PurchaseItem.objects.create(invoice=inv, variant=self.v, quantity=5, unit_cost=D("100"))
+        page = self.boss.get(reverse("admin:trade_purchaseinvoice_change", args=[inv.pk])).content.decode()
+        self.assertIn("H-1 — هودي - L - أسود", page)

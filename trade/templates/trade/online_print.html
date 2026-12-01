@@ -106,7 +106,7 @@
         <table class="items">
           <thead><tr><th>الصنف</th><th>المقاس/اللون</th><th class="n">العدد</th><th class="n">السعر</th></tr></thead>
           <tbody>
-            {% for i in s.items %}<tr><td>{{ i.variant.model.name|truncatechars:28 }}</td>
+            {% for i in s.items %}<tr><td>{{ i.variant.model.code }} — {{ i.variant.model.name|truncatechars:24 }}</td>
               <td>{{ i.variant.size }}{% if i.variant.color %} / {{ i.variant.color }}{% endif %}</td>
               <td class="n">{{ i.quantity }}</td><td class="n">{{ i.unit_price|floatformat:0|intcomma }}</td></tr>{% endfor %}
             {% if s.more %}<tr><td colspan="4">+ {{ s.more }} أصناف تانية ({{ s.more_qty }} قطعة)</td></tr>{% endif %}

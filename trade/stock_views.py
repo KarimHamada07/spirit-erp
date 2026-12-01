@@ -131,7 +131,7 @@ def inventory_detail(request, pk):
 
     context = {
         **admin.site.each_context(request),
-        "title": model.name,
+        "title": f"{model.code} — {model.name}",
         "model": model,
         "rows": rows,
         "total_qty": total_qty,

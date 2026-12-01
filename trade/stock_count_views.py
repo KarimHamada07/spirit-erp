@@ -164,7 +164,7 @@ def reorder(request):
     if request.GET.get("export") == "xlsx":
         return xlsx_response([("اقتراحات الطلب", ["المورد", "الموديل", "المقاس", "اللون", f"اتباع في {days} يوم",
                                                    "الموجود", "المقترح", "آخر سعر شراء", "القيمة"],
-                               [[str(g["supplier"] or "من غير مورد"), r["variant"].model.name, r["variant"].size,
+                               [[str(g["supplier"] or "من غير مورد"), f"{r['variant'].model.code} — {r['variant'].model.name}", r["variant"].size,
                                  r["variant"].color, r["sold"], r["qty"], r["suggest"], r["cost"], r["value"]]
                                 for g in groups for r in g["rows"]])], f"reorder_{timezone.localdate()}")
     return render(request, "trade/reorder.html", {

@@ -69,7 +69,7 @@ def build(today=None, months=12, top_n=10):
         add_seller(inv.seller, rev, rev - cost)
         ratio = (rev / gross) if gross else Decimal("1")
         for i in items:
-            add_model(i.variant.model.name, i.quantity, i.quantity * i.unit_price * ratio,
+            add_model(f"{i.variant.model.code} — {i.variant.model.name}", i.quantity, i.quantity * i.unit_price * ratio,
                       i.quantity * i.unit_cost)
 
     for o in (OnlineOrder.objects
@@ -92,7 +92,7 @@ def build(today=None, months=12, top_n=10):
         add_seller(o.seller, rev, o.profit)
         ratio = (rev / gross) if gross else Decimal("1")
         for i in items:
-            add_model(i.variant.model.name, i.quantity, i.quantity * i.unit_price * ratio,
+            add_model(f"{i.variant.model.code} — {i.variant.model.name}", i.quantity, i.quantity * i.unit_price * ratio,
                       i.quantity * i.unit_cost)
 
     for e in Expense.objects.filter(date__range=(start, today)).only("date", "amount"):
