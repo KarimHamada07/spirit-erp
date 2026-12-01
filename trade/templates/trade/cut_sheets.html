@@ -1,0 +1,132 @@
+{% extends "admin/base.html" %}
+{% load humanize %}
+{% block content_title %}بيان القص{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+
+{% block content %}
+<style>
+  .cut-wrap { overflow-x: auto; }
+  .cut { font-size: 12.5px; white-space: nowrap; border-collapse: separate; border-spacing: 0; }
+  .cut th, .cut td { padding: 6px 8px; text-align: center; border-bottom: 1px solid var(--erp-line, #e5e5e8); }
+  .cut thead th { position: sticky; top: 0; background: var(--erp-card, #fff); z-index: 1; }
+  .cut .grp th { font-size: 13px; font-weight: 800; color: #fff; }
+  .cut .g-main { background: #0f0f10 !important; } .cut .g-exp { background: #44444c !important; }
+  .cut .g-act { background: #fe0000 !important; } .cut .g-cost { background: #26262a !important; }
+  .cut .g-rec { background: #0f0f10 !important; }
+  .cut td.sep, .cut th.sep { border-inline-start: 2px solid var(--erp-line, #d9d9de); }
+  .cut .neg { color: #fe0000; font-weight: 700; }
+  .cut .warn { background: rgba(254, 0, 0, .08); }
+  .cut .code { font-weight: 800; }
+  .cut .cost { font-weight: 800; font-size: 13.5px; }
+  .cut tfoot td { font-weight: 800; background: var(--erp-soft, #f4f4f6); }
+  .cut .rc-form { display: flex; gap: 4px; align-items: center; }
+  .cut .rc-form input { width: 64px; } .cut .rc-form select { width: 110px; }
+  .cut small.muted { color: var(--erp-muted, #777); display: block; font-size: 11px; }
+</style>
+
+<div class="card card-body mb-3">
+  <form method="get" class="d-flex flex-wrap align-items-end" style="gap:10px">
+    <div><label class="mb-1">بحث</label><input name="q" value="{{ q }}" class="form-control" placeholder="كود الصنف أو القماش"></div>
+    <div><label class="mb-1">الحالة</label>
+      <select name="status" class="form-control" onchange="this.form.submit()">
+        <option value="">الكل</option>
+        <option value="open" {% if status == "open" %}selected{% endif %}>لسه مفتوح (عند المصنع أو ما اتقصش)</option>
+        <option value="done" {% if status == "done" %}selected{% endif %}>اتستلم كله</option>
+      </select></div>
+    <button class="btn btn-dark" data-tip="اعرض البيان بالبحث ده">عرض</button>
+    <span class="flex-grow-1"></span>
+    {% if can_add %}<a href="{% url 'admin:trade_cutsheet_add' %}" class="btn btn-primary" data-tip="سطر جديد: صنف × لون قماش">
+      <i class="fas fa-plus"></i> بيان قص جديد</a>{% endif %}
+    <a href="?{% if q %}q={{ q|urlencode }}&{% endif %}{% if status %}status={{ status }}&{% endif %}format=xlsx" class="btn btn-outline-dark"
+       data-tip="نزّل البيان Excel بنفس أعمدة الشيت"><i class="fas fa-file-excel"></i> Excel</a>
+  </form>
+  <small class="text-muted mt-2">
+    استهلاك القطعة = وزن الفرشة ÷ قطع الفرشة · الهالك = نسبة من القماش المستلم · التكلفة = قماش القطعة الفعلي (أو المتوقع لو لسه ما اتكتبش)
+    + المصنعية والإكسسوار وباقي المصاريف · الاستلام بالسيري وبيدخل المخزن بالمقاس بالتكلفة دي.
+    <span class="neg">الأحمر</span> = رصيد بالسالب أو استهلاك فعلي أكتر من المتوقع.
+  </small>
+</div>
+
+{% if rows %}
+<div class="card"><div class="cut-wrap">
+<table class="cut w-100">
+  <thead>
+    <tr class="grp">
+      <th colspan="7" class="g-main">البيان الرئيسي</th>
+      <th colspan="7" class="g-exp sep">العملي (المتوقع)</th>
+      <th colspan="4" class="g-act sep">الفعلي</th>
+      <th colspan="2" class="g-cost sep">التكلفة</th>
+      <th colspan="3" class="g-rec sep">الاستلام من المصنع</th>
+    </tr>
+    <tr>
+      <th>الصنف</th><th>القماش / اللون</th><th>السعر</th><th>المستلم</th><th>الإجمالي</th><th>القطع</th><th></th>
+      <th class="sep">وزن الفرشة</th><th>قطع الفرشة</th><th>وزن القطعة</th><th>الهالك</th><th>الصافي</th><th>وزن القطع</th><th>الرصيد</th>
+      <th class="sep">اتصرف فعلاً</th><th>وزن القطعة</th><th>سعر قماش القطعة</th><th>الرصيد</th>
+      <th class="sep">المصاريف</th><th>تكلفة القطعة</th>
+      <th class="sep">المستلم</th><th>المتبقي</th><th>استلام</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for r in rows %}{% with s=r.s %}
+    <tr class="{% if r.over %}warn{% endif %}">
+      <td class="code">{{ s.model.code }}<small class="muted">{{ s.date|date:"d/m/Y" }}</small></td>
+      <td>{{ s.fabric|default:"—" }}<small class="muted">لون الصنف: {{ s.color }}</small></td>
+      <td>{{ s.price|floatformat:2|intcomma }}</td>
+      <td>{{ s.received_qty|floatformat:-2 }} {{ s.get_unit_display }}</td>
+      <td>{{ r.total|floatformat:2|intcomma }}</td>
+      <td><b>{{ s.pieces }}</b></td>
+      <td>{% if can_edit %}<a href="{% url 'admin:trade_cutsheet_change' s.pk %}" data-tip="عدّل السطر ده"><i class="fas fa-pen"></i></a>{% endif %}</td>
+      <td class="sep">{{ s.spread_weight|floatformat:-3 }}</td>
+      <td>{{ s.pieces_per_spread }}</td>
+      <td>{{ r.piece_use|floatformat:3 }}</td>
+      <td>{{ r.waste|floatformat:2 }}<small class="muted">{{ s.waste_pct|floatformat:-2 }}%</small></td>
+      <td>{{ r.net|floatformat:2 }}</td>
+      <td>{{ r.expected_use|floatformat:2 }}</td>
+      <td class="{% if r.expected_balance < 0 %}neg{% endif %}">{{ r.expected_balance|floatformat:2 }}</td>
+      {% if s.has_actual %}
+      <td class="sep">{{ s.actual_used|floatformat:-2 }}</td>
+      <td class="{% if r.over %}neg{% endif %}">{{ r.actual_piece_use|floatformat:3 }}</td>
+      <td>{{ r.actual_piece_cost|floatformat:2|intcomma }}</td>
+      <td class="{% if r.actual_balance < 0 %}neg{% endif %}">{{ r.actual_balance|floatformat:2 }}</td>
+      {% else %}
+      <td class="sep text-muted" colspan="4">لسه ما اتكتبش الفعلي (سعر قماش القطعة المتوقع {{ r.piece_cost|floatformat:2|intcomma }})</td>
+      {% endif %}
+      <td class="sep">{{ r.extras|floatformat:2|intcomma }}</td>
+      <td class="cost">{{ r.unit_cost|floatformat:2|intcomma }}</td>
+      <td class="sep">{{ r.received }}
+        {% if r.receipts %}<small class="muted" data-tip="{% for x in r.receipts %}{{ x.date|date:'d/m' }}: {{ x.series }} سيري = {{ x.pieces }}{% if not forloop.last %} · {% endif %}{% endfor %}">{{ r.receipts|length }} دفعة</small>{% endif %}</td>
+      <td class="{% if r.remaining < 0 %}neg{% endif %}"><b>{{ r.remaining }}</b></td>
+      <td>{% if can_receive and s.pieces and r.remaining > 0 %}
+        <form method="post" action="{% url 'cut_receive' s.pk %}" class="rc-form">{% csrf_token %}
+          <input type="number" name="series" min="1" class="form-control form-control-sm" placeholder="سيري" required
+                 data-tip="كام سيري اتستلم؟ (السيري = {{ r.series }} قطعة)">
+          <select name="warehouse" class="form-control form-control-sm" data-tip="القطع هتدخل أنهي مخزن">
+            {% for w in warehouses %}<option value="{{ w.pk }}" {% if w.is_main %}selected{% endif %}>{{ w.name }}</option>{% endfor %}
+          </select>
+          <button class="btn btn-sm btn-dark" data-tip="سجّل الاستلام: القطع تدخل المخزن بالمقاس بتكلفة القطعة"
+                  onclick="return confirm('استلام ' + this.form.series.value + ' سيري؟')">استلام</button>
+        </form>
+        {% elif not s.pieces %}<span class="text-muted">لسه ما اتقصش</span>
+        {% elif r.remaining <= 0 %}<span class="badge badge-dark">اتستلم كله</span>{% endif %}</td>
+    </tr>
+  {% endwith %}{% endfor %}
+  </tbody>
+  <tfoot>
+    <tr>
+      <td colspan="3">الإجمالي ({{ rows|length }} سطر)</td>
+      <td>{{ totals.received_qty|floatformat:-2 }}</td><td>{{ totals.total|floatformat:2|intcomma }}</td><td>{{ totals.pieces|intcomma }}</td><td></td>
+      <td class="sep" colspan="3"></td><td>{{ totals.waste|floatformat:2 }}</td><td>{{ totals.net|floatformat:2 }}</td>
+      <td>{{ totals.expected_use|floatformat:2 }}</td>
+      <td class="{% if totals.expected_balance < 0 %}neg{% endif %}">{{ totals.expected_balance|floatformat:2 }}</td>
+      <td class="sep">{{ totals.actual_used|floatformat:-2 }}</td><td colspan="2"></td>
+      <td class="{% if totals.actual_balance < 0 %}neg{% endif %}">{{ totals.actual_balance|floatformat:2 }}</td>
+      <td class="sep" colspan="2"></td>
+      <td class="sep">{{ totals.received|intcomma }}</td><td>{{ totals.remaining|intcomma }}</td><td></td>
+    </tr>
+  </tfoot>
+</table>
+</div></div>
+{% else %}
+<div class="card card-body text-muted">مفيش بيانات قص{% if q %} بالبحث ده{% endif %}.{% if can_add %} ابدأ بـ "بيان قص جديد".{% endif %}</div>
+{% endif %}
+{% endblock %}

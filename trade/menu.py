@@ -63,6 +63,7 @@ MENU = [
         ("إعدادات الموقع", "admin:trade.storesettings", "fas fa-sliders", "trade.change_storesettings"),
     ]),
     ("الإنتاج", [
+        ("بيان القص", "cut_sheets", "fas fa-scissors", "trade.view_cutsheet"),
         ("أوامر التشغيل", "admin:trade.productionorder", "fas fa-gears", "trade.view_productionorder"),
         ("الخامات", "admin:trade.rawmaterial", "fas fa-scroll", "trade.view_rawmaterial"),
     ]),

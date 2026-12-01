@@ -99,6 +99,10 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
   (`fulfillment.py`: طلب صرف ← المخزن يجهّز في `prep_requests` ← الكمية تتنقل للستوك محجوزة للفاتورة ← السيلز
   "جاري التسليم"/"تم التسليم" في `deliveries` ← `confirm()` + الفلوس). فاضي = الرئيسي (القديم).
   مرتجع العميل في لوحة الإدارة بينبّه لو فاتورة البيع عليها خصم (`admin.invoice_discount_note`).
+- بيان القص: `CutSheet` (صنف × لون قماش، بنفس معادلات شيت الإكسل كـ properties: `piece_use` = وزن الفرشة ÷ `pieces_per_spread`،
+  `waste_pct` افتراضي 2%، الفعلي من `actual_used`، و`unit_cost` = قماش القطعة الفعلي أو المتوقع + المصاريف) + `CutSheet.receive(series)`:
+  الاستلام بالسيري ← مقاسات `ClothingModel.series_list` (بتتكرر) ← `add_stock` بالتكلفة + `StockLevel` للمخزن + `unit_cost` للصنف
+  (`CutReceipt`). الصفحة `cut_views.cut_sheets` (+ Excel)، والإضافة/التعديل من لوحة الإدارة.
 - الجرد واقتراحات الطلب: `stock_count_views.py` (`StockCount.apply` بصلاحية `apply_stockcount`).
 - المبيعات: `SaleInvoice.channel` (قطاعي/جملة/تسويق/أون لاين؛ الجملة بسعر الجملة والباقي قطاعي)، `delivery`،
   `payment_plan` (خزن + "account" = من الحساب، و`account_amount`). حد ائتمان العميل أو تاريخ غير النهارده (من غير

@@ -50,7 +50,7 @@ _RETURNS_PURCHASE = ["view_purchasereturn", "add_purchasereturn", "change_purcha
 
 _PRODUCTION = [f"{a}_{m}" for m in ("rawmaterial", "bomline", "materialpurchase",
                                     "materialpurchaseitem", "productionorder",
-                                    "productionoutput", "productionmaterial")
+                                    "productionoutput", "productionmaterial", "cutsheet", "cutreceipt")
                for a in ("view", "add", "change")]
 _PRODUCTION_READ = [p for p in _PRODUCTION if p.startswith("view_")]
 
