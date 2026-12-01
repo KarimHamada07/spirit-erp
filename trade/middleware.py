@@ -250,7 +250,19 @@ if ("serviceWorker" in navigator) {
             : v.patternMismatch ? "الشكل مش مظبوط" : "";
     if (msg && t.validationMessage !== msg) t.setCustomValidity(msg);
   }, true);
-  function clearMsg(e) { if (e.target && e.target.setCustomValidity) e.target.setCustomValidity(""); }
+  function clearMsg(e) {
+    var t = e.target;
+    if (!t || !t.setCustomValidity) return;
+    t.setCustomValidity("");
+    /* اختيارات (radio): الرسالة بتتحط على كل اختيار في المجموعة، فلازم تتشال منهم كلهم لما تختار واحد،
+       وإلا الفورم يفضل رافض يتحفظ ("الخانة دي مطلوبة") مع إن فيه اختيار متعلّم */
+    if (t.type === "radio" && t.name) {
+      var scope = t.form || document;
+      scope.querySelectorAll('input[type="radio"]').forEach(function (r) {
+        if (r.name === t.name) r.setCustomValidity("");
+      });
+    }
+  }
   document.addEventListener("input", clearMsg, true);
   document.addEventListener("change", clearMsg, true);
   document.addEventListener("click", function (e) {
