@@ -111,30 +111,72 @@ def send_telegram(token, chat_id, text, api_base=None):
         return False, str(e)
 
 
-def send_document(token, chat_id, path, caption="", api_base=None):
-    """يبعت ملف (النسخة الاحتياطية) لتليجرام. بيرجع (نجح؟، تفاصيل)"""
+def _send_file(token, method, field, chat_id, name, content, caption="", api_base=None, timeout=60):
+    """يرفع ملف لتليجرام (sendDocument / sendPhoto). بيرجع (نجح؟، تفاصيل)"""
     import mimetypes
     import uuid
     base = api_base or os.environ.get("TELEGRAM_API", "https://api.telegram.org")
     boundary = uuid.uuid4().hex
-    name = os.path.basename(path)
-    with open(path, "rb") as f:
-        content = f.read()
     parts = []
     for key, val in (("chat_id", str(chat_id)), ("caption", caption[:1000])):
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{val}\r\n'.encode())
     ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
-    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="{name}"\r\n'
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{name}"\r\n'
                  f"Content-Type: {ctype}\r\n\r\n".encode() + content + b"\r\n")
     parts.append(f"--{boundary}--\r\n".encode())
-    req = urllib.request.Request(f"{base}/bot{token}/sendDocument", data=b"".join(parts),
+    req = urllib.request.Request(f"{base}/bot{token}/{method}", data=b"".join(parts),
                                  headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = json.loads(resp.read().decode("utf-8"))
             return bool(body.get("ok")), body.get("description", "")
+    except urllib.error.HTTPError as e:
+        try:
+            detail = json.loads(e.read().decode("utf-8")).get("description", str(e))
+        except Exception:
+            detail = str(e)
+        return False, f"HTTP {e.code}: {detail}"
     except Exception as e:
         return False, str(e)
+
+
+def send_document(token, chat_id, path, caption="", api_base=None):
+    """يبعت ملف (النسخة الاحتياطية) لتليجرام. بيرجع (نجح؟، تفاصيل)"""
+    with open(path, "rb") as f:
+        content = f.read()
+    return _send_file(token, "sendDocument", "document", chat_id, os.path.basename(path), content, caption, api_base)
+
+
+def send_photo(token, chat_id, content, caption="", api_base=None):
+    """يبعت صورة (صورة البصمة) مع الكلام تحتها"""
+    return _send_file(token, "sendPhoto", "photo", chat_id, "photo.jpg", content, caption, api_base, timeout=20)
+
+
+def read_photo(name):
+    """بايتات الصورة المرفقة بالحدث من private_media (أو None لو مش موجودة)"""
+    if not name:
+        return None
+    from .models import private_storage
+    try:
+        with private_storage().open(name, "rb") as f:
+            return f.read()
+    except (FileNotFoundError, OSError, ValueError):
+        return None
+
+
+def _deliver(cfg, ev):
+    """يبعت حدث واحد: بالصورة لو ليه صورة، وإلا رسالة عادية"""
+    chat = chat_for(ev.audience, cfg)
+    content = read_photo(ev.photo)
+    if content is None:
+        return send_telegram(cfg["TOKEN"], chat, ev.message)
+    msg = ev.message
+    ok, detail = send_photo(cfg["TOKEN"], chat, content, msg if len(msg) <= 1000 else msg[:990] + "…")
+    if not ok:                     # الصورة مارضيتش تتبعت: على الأقل الكلام يوصل
+        return send_telegram(cfg["TOKEN"], chat, msg)
+    if len(msg) > 1000:
+        send_telegram(cfg["TOKEN"], chat, msg)
+    return ok, detail
 
 
 def deliver_pending():
@@ -148,7 +190,7 @@ def deliver_pending():
             return
         from .models import ActivityLog
         for ev in ActivityLog.objects.filter(sent=False).order_by("id")[:20]:
-            ok, detail = send_telegram(cfg["TOKEN"], chat_for(ev.audience, cfg), ev.message)
+            ok, detail = _deliver(cfg, ev)
             if not ok:
                 _blocked_until = time.time() + 60
                 logger.warning("telegram send failed: %s", detail)
@@ -189,9 +231,10 @@ def actor_name(user):
     return f"{name} — {role}" if role else name
 
 
-def log_event(text, user=None, audience="", actor=""):
+def log_event(text, user=None, audience="", actor="", photo=""):
     """يسجل حدث ومين عمله. عمره ما يكسر العملية الأصلية. audience="accountant" = تذكير للمحاسب.
-    actor: اسم بيتكتب بدل المستخدم (زي "عميل من الموقع"). من غير مستخدم ولا actor = "السيستم (تلقائي)"."""
+    actor: اسم بيتكتب بدل المستخدم (زي "عميل من الموقع"). من غير مستخدم ولا actor = "السيستم (تلقائي)".
+    photo: اسم صورة في private_media (صورة البصمة) بتتبعت مع الرسالة."""
     if _muted.get():
         return
     try:
@@ -206,7 +249,7 @@ def log_event(text, user=None, audience="", actor=""):
         else:                           # أمر مجدول (nightly وغيره) أو حاجة تلقائية
             name = "السيستم (تلقائي)"
         with transaction.atomic():
-            ActivityLog.objects.create(text=text, user_name=name[:150], audience=audience)
+            ActivityLog.objects.create(text=text, user_name=name[:150], audience=audience, photo=photo or "")
             if random.random() < 0.01:  # تنظيف الأحداث القديمة المرسلة
                 ActivityLog.objects.filter(
                     sent=True,

@@ -21,9 +21,12 @@
 <form method="post" action="{% url 'leave_request' %}" class="card card-body mb-3" style="max-width:720px">
   {% csrf_token %}<h3 style="font-size:17px;font-weight:800">طلب جديد</h3>
   <div class="d-flex flex-wrap mb-2" style="gap:10px">
-    <span class="badge badge-dark" style="font-size:14px;padding:8px 12px" data-tip="رصيد الإجازات الاعتيادية للسنة دي">رصيدك {{ balance.year }}: <b>{{ balance.left }}</b> يوم من {{ balance.allowed }}</span>
-    <span class="badge badge-light border" style="font-size:13px;padding:8px 12px">اتاخد: {{ balance.taken }} يوم</span>
-    {% if balance.pending %}<span class="badge badge-warning" style="font-size:13px;padding:8px 12px">مستني موافقة: {{ balance.pending }} يوم</span>{% endif %}
+    {% for b in bals %}
+    <span class="badge badge-dark" style="font-size:14px;padding:8px 12px" data-tip="{{ b.tip }}">{{ b.label }}:
+      {% if b.bal.allowed is None %}<b>من غير حد</b>{% else %}<b>{{ b.bal.left }}</b> يوم من {{ b.bal.allowed }}{% endif %}</span>
+    {% if b.bal.taken %}<span class="badge badge-light border" style="font-size:13px;padding:8px 12px">اتاخد: {{ b.bal.taken }} يوم</span>{% endif %}
+    {% if b.bal.pending %}<span class="badge badge-warning" style="font-size:13px;padding:8px 12px">مستني موافقة: {{ b.bal.pending }} يوم</span>{% endif %}
+    {% endfor %}
   </div>
   <div class="row">
     <div class="col-md-4 mb-2"><select name="kind" id="lk" class="form-control">{% for k, v in kinds %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>

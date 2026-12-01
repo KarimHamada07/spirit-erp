@@ -48,6 +48,28 @@ class AttendanceTests(TestCase):
         with mock.patch("trade.attendance._detector", return_value=det):
             return self.c.post(reverse("attendance_punch"), data)
 
+    def test_punch_photo_goes_to_telegram(self):
+        """صورة البصمة بتتبعت مع الرسالة: مباشر (sendPhoto) أو عن طريق الناقل (رابط موقّع)"""
+        from trade import notify
+        self.assertEqual(self.punch().status_code, 200)
+        ev = ActivityLog.objects.get(text__contains="حضور")
+        a = Attendance.objects.get()
+        self.assertEqual(ev.photo, a.photo.name)
+        cfg = {"TOKEN": "t", "CHAT_ID": "c", "ACCOUNTANT_CHAT_ID": "", "FEED_KEY": "k"}
+        with mock.patch("trade.notify.send_photo", return_value=(True, "")) as sp, \
+                mock.patch("trade.notify.send_telegram", return_value=(True, "")) as st:
+            self.assertEqual(notify._deliver(cfg, ev), (True, ""))
+        self.assertTrue(sp.call_args[0][2].startswith(b"\xff\xd8"))          # بايتات JPEG
+        self.assertIn("حضور: أحمد", sp.call_args[0][3])                        # الكلام تحت الصورة
+        st.assert_not_called()
+        with mock.patch("trade.activity_views.config", return_value=cfg):
+            feed = Client().get(reverse("activity_feed"), HTTP_X_FEED_KEY="k").json()["events"]
+        url = next(e["photo_url"] for e in feed if e["id"] == ev.pk)
+        self.assertIn("📷 الصورة:", next(e["message"] for e in feed if e["id"] == ev.pk))
+        r = Client().get(url)                                                   # من غير تسجيل دخول
+        self.assertEqual((r.status_code, r["Content-Type"]), (200, "image/jpeg"))
+        self.assertEqual(Client().get(url.rstrip("/") + "x/").status_code, 404)  # رابط متلعب فيه
+
     def test_in_then_out_inside_shop(self):
         r = self.punch()
         self.assertEqual(r.status_code, 200, r.content)

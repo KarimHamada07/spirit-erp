@@ -4,13 +4,15 @@ import json
 from django.contrib import admin
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import user_passes_test
-from django.http import JsonResponse
+from django.core import signing
+from django.http import Http404, HttpResponse, JsonResponse
+from django.urls import reverse
 from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from .models import ActivityLog
-from .notify import chat_for, config
+from .notify import chat_for, config, read_photo
 
 
 def _key_ok(request):
@@ -52,10 +54,38 @@ def activity_feed(request):
         return JsonResponse({"error": "forbidden"}, status=403)
     events = ActivityLog.objects.filter(sent=False).order_by("id")[:30]
     cfg = config()
-    return JsonResponse({"events": [
-        {"id": e.id, "message": e.message, "audience": e.audience,
-         "chat_id": chat_for(e.audience, cfg) if e.audience else ""}
-        for e in events]})
+    out = []
+    for e in events:
+        url = photo_link(request, e) if e.photo else ""
+        out.append({"id": e.id, "message": e.message + (f"\n📷 الصورة: {url}" if url else ""),
+                    "audience": e.audience, "chat_id": chat_for(e.audience, cfg) if e.audience else "",
+                    "photo_url": url})
+    return JsonResponse({"events": out})
+
+
+PHOTO_SALT = "activity-photo"
+
+
+def photo_link(request, event):
+    """رابط موقّع لصورة الحدث (للناقل/تليجرام). صالح 7 أيام ومن غير تسجيل دخول"""
+    token = signing.dumps(event.pk, salt=PHOTO_SALT)
+    return request.build_absolute_uri(reverse("activity_photo", args=[token]))
+
+
+@require_GET
+def activity_photo(request, token):
+    try:
+        pk = signing.loads(token, salt=PHOTO_SALT, max_age=60 * 60 * 24 * 7)
+    except signing.BadSignature:
+        raise Http404
+    ev = ActivityLog.objects.filter(pk=pk).exclude(photo="").first()
+    content = read_photo(ev.photo) if ev else None
+    if content is None:
+        raise Http404
+    resp = HttpResponse(content, content_type="image/jpeg")
+    resp["X-Content-Type-Options"] = "nosniff"
+    resp["Cache-Control"] = "private, max-age=3600"
+    return resp
 
 
 @csrf_exempt

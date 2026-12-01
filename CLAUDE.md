@@ -32,7 +32,8 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
 - `debts.py` + `debt_views.py` — أعمار المديونيات (FIFO) ومتابعة التحصيل للمحاسب (`DebtFollowUp`).
 - `profit.py` (تقرير الربحية)، `analytics_views.py` (رسوم)، `report_views.py` (تقارير + Excel).
 - `notify.py` — `log_event(text, audience="")` بيسجل `ActivityLog` وبيبعته تليجرام (مباشر أو عن طريق
-  الناقل الخارجي اللي بيسحب `/activity/feed/`). `audience="accountant"` بيروح لشات المحاسب.
+  الناقل الخارجي اللي بيسحب `/activity/feed/`). `audience="accountant"` بيروح لشات المحاسب. `photo=` (صورة البصمة في
+  private_media) بتتبعت `sendPhoto` في الإرسال المباشر، وللناقل `photo_url` = رابط موقّع 7 أيام (`activity_photo`).
 - `signals.py` — أحداث تليجرام (تأكيد فواتير، دفعات، مخزون منخفض حسب `ClothingModel.low_stock_level`).
 - `audit.py` — سجل المراجعة (قبل/بعد ومين عملها باليوزر) للموديلات في `TRACKED`؛ `AUDIT_ONLY` بيتسجلوا من غير
   رسالة تليجرام إضافية. أي موديل جديد مهم ضيفه هنا. أكشن التأكيد في لوحة الإدارة لازم `allowed_permissions = ("change",)`.
@@ -135,7 +136,8 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
 - إلغاء فاتورة البيع `cancel_sale_invoice` (أكشن `cancel_sales` لـ `approve_saleinvoice` بس): بيرجّع المخزون ويعكس الفلوس
   (`CashEntry` بالسالب) وبيمسح الدفعات؛ الفاتورة المؤكدة/الملغية مابتتمسحش. الخصم أقصاه 10% (`sale_admin.MAX_DISCOUNT_PCT`)
   لغير مدير الحسابات، والتسوية مش أكتر من رصيد العميل اللي عندنا (`customer_credit_balance`).
-- رصيد الإجازات `EmployeeProfile.annual_leave_days` + `models.leave_balance(user, year)`. الجرد أعمى لغير مدير الحسابات،
+- رصيد الإجازات `EmployeeProfile.annual_leave_days` (سنوية، 21) و`monthly_leave_days` (شهرية، 4)، والاتنين اختياري
+  (فاضي = من غير حد) + `models.leave_balance(user, year, month, kind="annual"|"monthly")`. الجرد أعمى لغير مدير الحسابات،
   وقيم المخزون والمكسب في تكويد الصنف لمدير الحسابات بس.
 
 ## اتفاقيات

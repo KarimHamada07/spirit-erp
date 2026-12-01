@@ -577,6 +577,26 @@ class DiscountAndLeaveTests(SalesBase):
         lv.save()
         self.assertContains(self.sales.get(reverse("leaves")), "<b>1</b> يوم من 3")
 
+    def test_monthly_leave_and_optional_limits(self):
+        from trade.models import EmployeeProfile, LeaveRequest
+        prof = EmployeeProfile.objects.create(user=self.sales_u, annual_leave_days=None)   # السنوية من غير حد
+        page = self.sales.get(reverse("leaves")).content.decode()
+        self.assertIn("<b>4</b> يوم من 4", page)                                         # الشهرية افتراضي 4
+        self.assertIn("من غير حد", page)
+        first = timezone.localdate().replace(day=1)
+        go = lambda kind, n: self.sales.post(reverse("leave_request"), {
+            "kind": kind, "start_date": first.isoformat(), "end_date": (first + timedelta(days=n - 1)).isoformat()})
+        go("monthly", 5)
+        self.assertFalse(LeaveRequest.objects.exists())                                  # 5 أيام أكتر من 4
+        go("monthly", 4)
+        self.assertEqual(LeaveRequest.objects.get().kind, "monthly")
+        go("annual", 25)                                                                 # من غير حد: بيتقبل
+        self.assertEqual(LeaveRequest.objects.filter(kind="annual").count(), 1)
+        prof.monthly_leave_days = None
+        prof.save()
+        go("monthly", 6)
+        self.assertEqual(LeaveRequest.objects.filter(kind="monthly").count(), 2)
+
     def test_treasury_total_and_blind_count(self):
         from trade.models import StockCount
         self.assertContains(self.boss.get(reverse("treasury")), "إجمالي الخزن")

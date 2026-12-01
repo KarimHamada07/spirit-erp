@@ -775,6 +775,8 @@ class ActivityLog(models.Model):
     AUDIENCES = [("", "الجروب العام"), ("accountant", "المحاسب")]
     audience = models.CharField("مرسل إلى", max_length=20, choices=AUDIENCES, blank=True,
                                 default="")
+    photo = models.CharField("صورة مرفقة", max_length=255, blank=True, default="",
+                             help_text="اسم الصورة في private_media (صورة البصمة) بتتبعت مع الرسالة لتليجرام")
 
     class Meta:
         verbose_name = "حدث"
@@ -1726,8 +1728,10 @@ class EmployeeProfile(models.Model):
     workplace = models.ForeignKey("Workplace", on_delete=models.SET_NULL, null=True, blank=True,
                                   verbose_name="مكان البصمة",
                                   help_text="المكان اللي الموظف لازم يبصم منه (المكتب أو المحل). فاضي = أي مكان شغل")
-    annual_leave_days = models.PositiveIntegerField("رصيد الإجازات السنوي (يوم)", default=21,
-                                                    help_text="عدد أيام الإجازة الاعتيادية في السنة")
+    annual_leave_days = models.PositiveIntegerField("رصيد الإجازة السنوية (يوم)", default=21, null=True, blank=True,
+                                                    help_text="عدد أيام الإجازة السنوية. فاضي = من غير حد")
+    monthly_leave_days = models.PositiveIntegerField("رصيد الإجازة الشهرية (يوم)", default=4, null=True, blank=True,
+                                                     help_text="عدد أيام الإجازة الشهرية في كل شهر. فاضي = من غير حد")
     shift_start = models.TimeField("ميعاد الحضور", default="10:00")
     shift_end = models.TimeField("ميعاد الانصراف", default="18:00")
     grace_minutes = models.PositiveIntegerField("سماح التأخير (دقيقة)", default=15)
@@ -1753,7 +1757,8 @@ class EmployeeProfile(models.Model):
 
 
 class LeaveRequest(models.Model):
-    KINDS = [("annual", "إجازة اعتيادية"), ("sick", "إجازة مرضي"), ("unpaid", "إجازة من غير مرتب"),
+    KINDS = [("monthly", "إجازة شهرية"), ("annual", "إجازة سنوية"), ("sick", "إجازة مرضي"),
+             ("unpaid", "إجازة من غير مرتب"),
              ("permission", "إذن (ساعات)")]
     PENDING, APPROVED, REJECTED = "pending", "approved", "rejected"
     STATUSES = [(PENDING, "مستني الموافقة"), (APPROVED, "اتوافق عليها"), (REJECTED, "اترفضت")]
@@ -1784,15 +1789,22 @@ class LeaveRequest(models.Model):
         return (self.end_date - self.start_date).days + 1
 
 
-def leave_balance(user, year=None):
-    """رصيد الإجازات الاعتيادية للسنة: المسموح، اللي اتاخد (موافق عليه)، المستني، والباقي"""
-    year = year or timezone.localdate().year
+def leave_balance(user, year=None, month=None, kind="annual"):
+    """رصيد الإجازة: kind="annual" للسنة، و"monthly" للشهر (year/month). المسموح من ملف الموظف
+    (فاضي = من غير حد ← allowed و left = None)، واللي اتاخد (موافق عليه)، والمستني، والباقي."""
+    today = timezone.localdate()
+    year, month = year or today.year, month or today.month
     prof = EmployeeProfile.objects.filter(user=user).first()
-    allowed = prof.annual_leave_days if prof else 21
-    qs = LeaveRequest.objects.filter(user=user, kind="annual", start_date__year=year)
+    if kind == "monthly":
+        allowed = prof.monthly_leave_days if prof else 4
+        qs = LeaveRequest.objects.filter(user=user, kind="monthly", start_date__year=year, start_date__month=month)
+    else:
+        allowed = prof.annual_leave_days if prof else 21
+        qs = LeaveRequest.objects.filter(user=user, kind="annual", start_date__year=year)
     taken = sum(lv.days for lv in qs.filter(status=LeaveRequest.APPROVED))
     pending = sum(lv.days for lv in qs.filter(status=LeaveRequest.PENDING))
-    return {"allowed": allowed, "taken": taken, "pending": pending, "left": allowed - taken, "year": year}
+    return {"allowed": allowed, "taken": taken, "pending": pending,
+            "left": None if allowed is None else allowed - taken, "year": year, "month": month, "kind": kind}
 
 
 class EmployeeTxn(models.Model):
