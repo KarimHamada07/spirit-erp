@@ -5,6 +5,7 @@ from django.urls import include, path
 from django.views.generic import RedirectView
 
 from trade.activity_views import activity, activity_ack, activity_feed
+from trade.reset_views import reset_data_page
 from trade.icon_views import apple_touch_icon
 from trade.custody_views import (clearance_request, clearance_review, clearance_screenshot,
                                  custody, custody_approvals, custody_deposit, custody_detail,
@@ -66,6 +67,7 @@ urlpatterns = [
     path("inventory/<int:pk>/", inventory_detail, name="inventory_detail"),
     path("purchase/<int:pk>/confirm/", purchase_confirm, name="purchase_confirm"),
     path("activity/", activity, name="activity"),
+    path("system/reset/", reset_data_page, name="reset_data"),
     path("activity/feed/", activity_feed, name="activity_feed"),
     path("activity/ack/", activity_ack, name="activity_ack"),
     path("custody/", custody, name="custody"),

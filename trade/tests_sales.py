@@ -665,3 +665,33 @@ class ResetTestDataTests(SalesBase):
         self.assertEqual((User.objects.count(), Group.objects.count(), CashBox.objects.count()), (users, groups, boxes))
         self.assertTrue(Warehouse.objects.exists() and Seller.objects.exists())
         self.assertTrue(self.boss_u.has_perm("trade.approve_saleinvoice"))
+
+
+class ResetPageTests(SalesBase):
+    def test_reset_page_superuser_only_and_needs_password_and_word(self):
+        from django.contrib.auth.models import User
+        from trade.models import ActivityLog
+        r = self.sell(self.sales, 1, [{"box": self.box.pk, "amount": 500}])
+        self.assertTrue(r.json()["ok"], r.content)
+        url = reverse("reset_data")
+        self.assertEqual(self.boss.get(url).status_code, 403)            # مدير الحسابات مش أدمن
+        admin_u = User.objects.create_superuser("root", password="pw-root-1")
+        from django.test import Client
+        c = Client()
+        c.force_login(admin_u)
+        page = c.get(url).content.decode()
+        self.assertIn("فواتير", page)
+        from pathlib import Path
+        from unittest import mock
+        # النسخة الاحتياطية الحقيقية بتستنى قفل المعاملة بتاعة TestCase، فبنبدّلها هنا بس
+        with mock.patch("trade.management.commands.backup_db.make_backup", return_value=Path("/x/spirit-backup.tar.gz")):
+            c.post(url, {"password": "غلط", "confirm": "امسح"})
+            self.assertTrue(SaleInvoice.objects.exists())
+            c.post(url, {"password": "pw-root-1", "confirm": "امسحي"})
+            self.assertTrue(SaleInvoice.objects.exists())
+            r = c.post(url, {"password": "pw-root-1", "confirm": "امسح", "keep_parties": "1"})
+        self.assertEqual(r.status_code, 302)
+        self.assertFalse(SaleInvoice.objects.exists() or Variant.objects.exists())
+        self.assertTrue(Customer.objects.exists())
+        self.assertTrue(User.objects.filter(username="root").exists() and User.objects.filter(username="boss").exists())
+        self.assertIn("اتمسحت بيانات التجربة", ActivityLog.objects.get().text)
