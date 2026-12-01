@@ -885,3 +885,83 @@ class StockLevelAdmin(_ReadOnly):
     list_display = ("warehouse", "variant", "quantity")
     list_filter = ("warehouse",)
     search_fields = ("variant__model__code", "variant__model__name", "variant__barcode")
+
+
+# ================= بيان القص =================
+from .models import CutReceipt, CutSheet  # noqa: E402
+
+
+class CutSheetForm(forms.ModelForm):
+    class Meta:
+        model = CutSheet
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # اللون اختيار من ألوان الأصناف المتكوّدة (بيتأكد في clean إنه لون الصنف ده)
+        colors = sorted(set(Variant.objects.exclude(color="").values_list("color", flat=True)))
+        self.fields["color"].widget = forms.TextInput(attrs={"list": "cut-colors", "autocomplete": "off"})
+        self.fields["color"].help_text = (self.fields["color"].help_text
+                                          + f'<datalist id="cut-colors">{"".join(f"<option value={c!r}>" for c in colors)}</datalist>')
+
+
+class CutReceiptInline(admin.TabularInline):
+    model = CutReceipt
+    extra = 0
+    can_delete = False
+    fields = ("date", "series", "pieces", "sizes", "unit_cost", "warehouse", "created_by")
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(CutSheet)
+class CutSheetAdmin(admin.ModelAdmin):
+    form = CutSheetForm
+    list_display = ("model", "fabric", "color", "date", "pieces", "remaining_display", "cost_display")
+    list_filter = ("model",)
+    search_fields = ("model__code", "model__name", "fabric", "color")
+    autocomplete_fields = ("model",)
+    inlines = [CutReceiptInline]
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        from .sale_admin import _no_icons
+        return _no_icons(super().formfield_for_dbfield(db_field, request, **kwargs))
+    fieldsets = (
+        ("البيان الرئيسي", {"fields": ("model", "color", "fabric", "date", "unit", "price", "received_qty", "pieces")}),
+        ("العملي (المتوقع)", {"fields": ("spread_weight", "pieces_per_spread", "waste_pct")}),
+        ("الفعلي", {"fields": ("actual_used",)}),
+        ("المصاريف على القطعة", {"fields": ("labor", "accessories", "lining", "salia", "washing", "expenses",
+                                             "transport", "notes")}),
+    )
+
+    @admin.display(description="المتبقي عند المصنع")
+    def remaining_display(self, obj):
+        return obj.remaining
+
+    @admin.display(description="تكلفة القطعة")
+    def cost_display(self, obj):
+        return f"{obj.unit_cost:,.2f}"
+
+    def save_model(self, request, obj, form, change):
+        if not obj.created_by_id:
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and obj.receipts.exists():
+            return False                      # اتستلم منه: مايتمسحش
+        return super().has_delete_permission(request, obj)
+
+    def _back(self, request, response):
+        if "_continue" in request.POST or "_addanother" in request.POST:
+            return response
+        from django.shortcuts import redirect
+        return redirect("cut_sheets")
+
+    def response_add(self, request, obj, post_url_continue=None):
+        return self._back(request, super().response_add(request, obj, post_url_continue))
+
+    def response_change(self, request, obj):
+        return self._back(request, super().response_change(request, obj))

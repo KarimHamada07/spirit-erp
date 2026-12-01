@@ -154,7 +154,7 @@ def reorder_rows(days=30, cover=30):
 
 @staff_member_required
 def reorder(request):
-    _need(request, "trade.view_purchaseinvoice")
+    _need(request, "trade.view_stockcount")
     try:
         days = max(7, min(int(request.GET.get("days", 30)), 180))
         cover = max(7, min(int(request.GET.get("cover", 30)), 180))

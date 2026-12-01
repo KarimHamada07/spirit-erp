@@ -46,3 +46,32 @@ class RoleTests(TestCase):
     def test_audit_only_accounts_manager(self):
         self.assertEqual(self._login(ROLE_ACCOUNTS_MANAGER).get("/audit/").status_code, 200)
         self.assertEqual(self._login(ROLE_ACCOUNTANT).get("/audit/").status_code, 403)
+
+
+class RoleScopeTests(TestCase):
+    """اللي اتشال من كل دور: المحاسب (التقارير والموظفين)، السيلز (الخزينة والموردين والبائعين والمخازن)،
+    مدير المخزن (التوريد والإنتاج)، موظف المخزن (التوريد). والسيلز لسه بيختار الخزنة وهو بيبيع."""
+
+    def test_removed_pages(self):
+        from django.urls import reverse
+        from trade.roles import (ROLE_ACCOUNTANT, ROLE_SALES, ROLE_WAREHOUSE_EMPLOYEE,
+                                 ROLE_WAREHOUSE_MANAGER)
+        from trade.tests_hr import login
+        _a, acc = login("acc", ROLE_ACCOUNTANT)
+        for name in ("reports", "profit_report", "analytics", "customer_profit", "employees", "attendance_report",
+                     "missions_report"):
+            self.assertIn(acc.get(reverse(name)).status_code, (302, 403), name)
+        self.assertEqual(acc.get(reverse("admin:trade_expense_changelist")).status_code, 200)   # المصروفات لسه
+        _s, sales = login("sales", ROLE_SALES)
+        for url in (reverse("treasury"), reverse("suppliers"), reverse("admin:trade_seller_changelist"),
+                    reverse("admin:trade_warehouse_changelist"), reverse("admin:trade_cashbox_changelist")):
+            self.assertIn(sales.get(url).status_code, (302, 403), url)
+        pos = sales.get(reverse("pos")).content.decode()
+        self.assertIn("كاش المحل", pos)                                   # الخزن اختيارات في البيع
+        _w, wm = login("wm", ROLE_WAREHOUSE_MANAGER)
+        for url in (reverse("admin:trade_purchaseinvoice_changelist"), reverse("cut_sheets"),
+                    reverse("admin:trade_productionorder_changelist"), reverse("admin:trade_rawmaterial_changelist")):
+            self.assertIn(wm.get(url).status_code, (302, 403), url)
+        self.assertEqual(wm.get(reverse("reorder")).status_code, 200)    # اقتراحات الطلب لسه للمخزن
+        _e, emp = login("emp", ROLE_WAREHOUSE_EMPLOYEE)
+        self.assertIn(emp.get(reverse("admin:trade_purchaseinvoice_changelist")).status_code, (302, 403))

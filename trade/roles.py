@@ -50,7 +50,7 @@ _RETURNS_PURCHASE = ["view_purchasereturn", "add_purchasereturn", "change_purcha
 
 _PRODUCTION = [f"{a}_{m}" for m in ("rawmaterial", "bomline", "materialpurchase",
                                     "materialpurchaseitem", "productionorder",
-                                    "productionoutput", "productionmaterial")
+                                    "productionoutput", "productionmaterial", "cutsheet", "cutreceipt")
                for a in ("view", "add", "change")]
 _PRODUCTION_READ = [p for p in _PRODUCTION if p.startswith("view_")]
 
@@ -76,20 +76,21 @@ ROLE_PERMISSIONS = {
     + _PURCHASE + _ONLINE + ["view_activitylog"]
     + ["view_clothingmodel", "view_variant"]
     + _TREASURY_READ + _TREASURY_ACT + _RETURNS_SALE + _RETURNS_PURCHASE + _PRODUCTION_READ
-    + _HR_READ + ["view_stockcount", "view_stockcountline"] + _WEB_ORDERS + ["view_productimage"]
+    + ["view_stockcount", "view_stockcountline"] + _WEB_ORDERS + ["view_productimage"]
     + ["approve_custodyclearance", "change_custodyclearance", "view_custodyclearance"],
 
-    ROLE_WAREHOUSE_MANAGER: _STOCK_READ + _STOCK_WRITE + _PURCHASE + _ONLINE + _TRANSFERS + ["prepare_saleinvoice", "receive_return"]
-    + ["view_activitylog"] + _RETURNS_PURCHASE + _PRODUCTION + _STOCKCOUNT + _WEB_ORDERS + _WEB_PRODUCTS,
+    ROLE_WAREHOUSE_MANAGER: _STOCK_READ + _STOCK_WRITE + _ONLINE + _TRANSFERS + ["prepare_saleinvoice", "receive_return"]
+    + ["view_activitylog"] + _RETURNS_PURCHASE + _STOCKCOUNT + _WEB_ORDERS + _WEB_PRODUCTS,
 
-    ROLE_SALES: _STOCK_READ + _CUSTOMERS + _PAYMENTS + _SALES + _ONLINE
-    + ["view_stocktransfer", "view_stocktransferitem", "change_stocktransfer", "view_warehouse"]
+    # الخزن بتظهرله اختيارات بس في البيع والتحصيل (من غير صفحة الخزينة وأرصدتها)
+    ROLE_SALES: ["view_clothingmodel", "view_variant"] + _CUSTOMERS + _PAYMENTS + _SALES + _ONLINE
+    + ["view_stocktransfer", "view_stocktransferitem", "change_stocktransfer"]
     + ["add_onlineorder", "view_onlineorder", "change_onlineorder"]
-    + ["view_cashbox", "view_seller"] + _WEB_ORDERS
+    + _WEB_ORDERS
     + ["view_salereturn", "add_salereturn", "view_salereturnitem", "add_salereturnitem"],   # مرتجع من نقطة البيع
 
     ROLE_WAREHOUSE_EMPLOYEE: _STOCKCOUNT + _TRANSFERS + ["prepare_saleinvoice", "receive_return"] + ["view_clothingmodel", "view_variant",
-                              "view_purchaseinvoice", "view_onlineorder",
+                              "view_onlineorder",
                               "change_onlineorder", "view_onlineorderitem"],
 
     # مدير الحسابات: كل صلاحيات التطبيق (بما فيها الخزينة الأساسية وسجل المراجعة)

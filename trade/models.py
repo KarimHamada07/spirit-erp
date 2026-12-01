@@ -405,7 +405,8 @@ class SaleInvoice(models.Model):
                        ("change_invoice_date", "تعديل تاريخ فاتورة البيع (مدير الحسابات)"),
                        ("change_sale_price", "تعديل سعر البيع في نقطة البيع (مدير الحسابات)"),
                        ("approve_saleinvoice", "الموافقة على فواتير البيع (حد الائتمان وتغيير التاريخ)"),
-                       ("prepare_saleinvoice", "تجهيز طلبات الصرف من المخزن")]
+                       ("prepare_saleinvoice", "تجهيز طلبات الصرف من المخزن"),
+                       ("view_reports", "التقارير والتحليلات والربحية (مدير الحسابات)")]
 
     def apply_percent(self):
         """لو الخصم بالنسبة: المبلغ = نسبة من مجموع البنود"""
@@ -2283,3 +2284,192 @@ class StockTransferItem(models.Model):
 
     def __str__(self):
         return f"{self.variant} × {self.quantity}"
+
+
+# ---------------------------------------------------------------- بيان القص
+def _d(v):
+    return Decimal(v or 0)
+
+
+class CutSheet(models.Model):
+    """بيان القص: سطر لكل صنف × لون قماش، بنفس حسابات شيت الإكسل:
+    العملي (المتوقع): استهلاك القطعة = وزن الفرشة ÷ قطع الفرشة، الهالك = نسبة من المستلم، الرصيد = الصافي − (القطع × الاستهلاك).
+    الفعلي: استهلاك القطعة = القماش اللي اتصرف ÷ القطع، والرصيد = المستلم − اللي اتصرف.
+    التكلفة = قماش القطعة الفعلي (أو المتوقع لو لسه ما اتكتبش الفعلي) + المصنعية والإكسسوار وباقي المصاريف.
+    الاستلام من المصنع بالسيري (`CutReceipt`) وبيدخل المخزن بالمقاس بالتكلفة دي."""
+    UNITS = [("m", "متر"), ("kg", "كيلو")]
+    model = models.ForeignKey(ClothingModel, on_delete=models.PROTECT, related_name="cut_sheets", verbose_name="الصنف")
+    color = models.CharField("لون الصنف", max_length=50,
+                             help_text="اللون المتكوّد في الصنف (القطع بتدخل المخزن على اللون ده)")
+    fabric = models.CharField("القماش / اللون", max_length=120, blank=True, help_text="زي: بنى C1 بوكليت كاروه")
+    date = models.DateField("التاريخ", default=timezone.localdate)
+    unit = models.CharField("الوحدة", max_length=2, choices=UNITS, default="m")
+    price = models.DecimalField("سعر الوحدة", max_digits=10, decimal_places=2, default=0)
+    received_qty = models.DecimalField("الكمية المستلمة من القماش", max_digits=10, decimal_places=2, default=0)
+    pieces = models.PositiveIntegerField("عدد القطع المنتجة", default=0)
+    spread_weight = models.DecimalField("وزن الفرشة", max_digits=8, decimal_places=3, default=0)
+    pieces_per_spread = models.PositiveSmallIntegerField("عدد قطع الفرشة", default=4,
+                                                        help_text="الفرشة بتطلع كام قطعة (بيفرق من صنف للتاني)")
+    waste_pct = models.DecimalField("نسبة الهالك %", max_digits=5, decimal_places=2, default=2)
+    actual_used = models.DecimalField("القماش اللي اتصرف فعلاً", max_digits=10, decimal_places=2, null=True, blank=True,
+                                      help_text="فاضي = لسه ما اتعرفش (التكلفة بتتحسب بالمتوقع)")
+    labor = models.DecimalField("المصنعية", max_digits=10, decimal_places=2, default=0)
+    accessories = models.DecimalField("الإكسسوار", max_digits=10, decimal_places=2, default=0)
+    lining = models.DecimalField("البطانة", max_digits=10, decimal_places=2, default=0)
+    salia = models.DecimalField("السالية", max_digits=10, decimal_places=2, default=0)
+    washing = models.DecimalField("الغسيل", max_digits=10, decimal_places=2, default=0)
+    expenses = models.DecimalField("المصاريف", max_digits=10, decimal_places=2, default=0)
+    transport = models.DecimalField("النقل", max_digits=10, decimal_places=2, default=0)
+    notes = models.CharField("ملاحظات", max_length=200, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+", editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "بيان قص"
+        verbose_name_plural = "بيان القص"
+        ordering = ["-date", "-id"]
+
+    def __str__(self):
+        return f"{self.model.code} — {self.fabric or self.color}"
+
+    def clean(self):
+        if self.model_id and self.color and not self.model.variants.filter(color=self.color).exists():
+            raise ValidationError({"color": f"اللون ده مش متكوّد للصنف {self.model.code}"})
+
+    # ---- البيان الرئيسي
+    @property
+    def total_price(self):
+        return _d(self.received_qty) * _d(self.price)
+
+    # ---- العملي (المتوقع)
+    @property
+    def piece_use(self):
+        return _d(self.spread_weight) / self.pieces_per_spread if self.pieces_per_spread else Decimal(0)
+
+    @property
+    def waste(self):
+        return _d(self.received_qty) * _d(self.waste_pct) / 100
+
+    @property
+    def net_received(self):
+        return _d(self.received_qty) - self.waste
+
+    @property
+    def expected_use(self):
+        return self.pieces * self.piece_use
+
+    @property
+    def expected_balance(self):
+        return self.net_received - self.expected_use
+
+    @property
+    def piece_fabric_cost(self):
+        return self.piece_use * _d(self.price)
+
+    # ---- الفعلي
+    @property
+    def has_actual(self):
+        return self.actual_used is not None
+
+    @property
+    def actual_piece_use(self):
+        return _d(self.actual_used) / self.pieces if self.has_actual and self.pieces else None
+
+    @property
+    def actual_piece_fabric_cost(self):
+        u = self.actual_piece_use
+        return None if u is None else u * _d(self.price)
+
+    @property
+    def actual_balance(self):
+        return _d(self.received_qty) - _d(self.actual_used) if self.has_actual else None
+
+    @property
+    def over_use(self):
+        """الاستهلاك الفعلي أكتر من المتوقع"""
+        u = self.actual_piece_use
+        return u is not None and self.piece_use and u > self.piece_use
+
+    # ---- التكلفة والاستلام
+    @property
+    def extras(self):
+        return sum(_d(x) for x in (self.labor, self.accessories, self.lining, self.salia, self.washing,
+                                   self.expenses, self.transport))
+
+    @property
+    def unit_cost(self):
+        fabric = self.actual_piece_fabric_cost
+        return (fabric if fabric is not None else self.piece_fabric_cost) + self.extras
+
+    def series_sizes(self):
+        """مقاسات السيري (المقاس ممكن يتكرر): من الصنف، ولو مش متحدد = كل مقاسات اللون ده"""
+        sizes = list(self.model.series_list)
+        if not sizes:
+            sizes = [s.upper() for s in self.model.variants.filter(color=self.color).order_by("id")
+                     .values_list("size", flat=True)]
+        return sizes
+
+    @property
+    def received_pieces(self):
+        return sum(r.pieces for r in self.receipts.all())
+
+    @property
+    def remaining(self):
+        return self.pieces - self.received_pieces
+
+    @transaction.atomic
+    def receive(self, series, warehouse=None, user=None, date=None, note=""):
+        """استلام من المصنع بالسيري: كل سيري = مقاس من كل مقاسات السيري. بيدخل المخزن بتكلفة القطعة."""
+        series = int(series or 0)
+        if series <= 0:
+            raise ValidationError("اكتب عدد السيري")
+        sizes = self.series_sizes()
+        if not sizes:
+            raise ValidationError("الصنف مالوش مقاسات سيري")
+        counts = {}
+        for s in sizes:
+            counts[s] = counts.get(s, 0) + series
+        pieces = sum(counts.values())
+        sheet = CutSheet.objects.select_for_update().get(pk=self.pk)
+        if pieces > sheet.remaining:
+            raise ValidationError(f"{series} سيري = {pieces} قطعة، والمتبقي عند المصنع {sheet.remaining} بس")
+        variants = {v.size.upper(): v for v in Variant.objects.select_for_update()
+                    .filter(model_id=self.model_id, color=self.color)}
+        missing = [s for s in counts if s not in variants]
+        if missing:
+            raise ValidationError(f"المقاسات دي مش متكوّدة للون {self.color}: {'، '.join(missing)}")
+        cost = self.unit_cost.quantize(Decimal("0.01"))
+        for s, q in counts.items():
+            v = variants[s]
+            v.add_stock(q, cost)
+            v.save(update_fields=["quantity", "avg_cost"])
+            StockLevel.add(warehouse, v.pk, q)
+        if cost > 0:
+            ClothingModel.objects.filter(pk=self.model_id).update(unit_cost=cost)
+        return CutReceipt.objects.create(sheet=self, series=series, pieces=pieces, unit_cost=cost,
+                                         sizes=counts, warehouse=warehouse, created_by=user,
+                                         date=date or timezone.localdate(), note=note[:200])
+
+
+class CutReceipt(models.Model):
+    """دفعة استلام من المصنع لبيان قص (بالسيري) — بتدخل المخزن بالمقاس"""
+    sheet = models.ForeignKey(CutSheet, on_delete=models.PROTECT, related_name="receipts", verbose_name="بيان القص")
+    date = models.DateField("التاريخ", default=timezone.localdate)
+    series = models.PositiveIntegerField("عدد السيري")
+    pieces = models.PositiveIntegerField("عدد القطع")
+    sizes = models.JSONField("المقاسات", default=dict)
+    unit_cost = models.DecimalField("تكلفة القطعة", max_digits=10, decimal_places=2, default=0)
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, null=True, blank=True, verbose_name="المخزن")
+    note = models.CharField("ملاحظة", max_length=200, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+", verbose_name="استلمها")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "استلام من المصنع"
+        verbose_name_plural = "استلامات المصنع"
+        ordering = ["date", "id"]
+
+    def __str__(self):
+        return f"{self.sheet} — {self.series} سيري"

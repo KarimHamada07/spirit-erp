@@ -6,6 +6,7 @@ from django.views.generic import RedirectView
 
 from trade.activity_views import activity, activity_ack, activity_feed, activity_photo
 from trade.reset_views import reset_data_page
+from trade.cut_views import cut_receive, cut_sheets
 from trade.icon_views import apple_touch_icon
 from trade.custody_views import (clearance_request, clearance_review, clearance_screenshot,
                                  custody, custody_approvals, custody_deposit, custody_detail,
@@ -113,6 +114,8 @@ urlpatterns = [
     path("leaves/request/", leave_request, name="leave_request"),
     path("leaves/<int:pk>/review/", leave_review, name="leave_review"),
     path("stock-count/", stock_counts, name="stock_counts"),
+    path("production/cut/", cut_sheets, name="cut_sheets"),
+    path("production/cut/<int:pk>/receive/", cut_receive, name="cut_receive"),
     path("stock-count/<int:pk>/", stock_count_detail, name="stock_count_detail"),
     path("stock-count/<int:pk>/set/", stock_count_set, name="stock_count_set"),
     path("stock-count/<int:pk>/action/", stock_count_action, name="stock_count_action"),
