@@ -68,6 +68,10 @@ class PurchaseItemInline(admin.TabularInline):
     fields = ("variant", "quantity", "unit_cost", "sale_price", "wholesale_price")
     autocomplete_fields = ("variant",)
 
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        from .sale_admin import _no_icons
+        return _no_icons(super().formfield_for_dbfield(db_field, request, **kwargs))
+
 
 def _confirm(modeladmin, request, queryset):
     for inv in queryset:
@@ -112,6 +116,10 @@ class PurchaseInvoiceAdmin(admin.ModelAdmin):
     date_hierarchy = "date"
     inlines = [PurchaseItemInline]
     actions = [_confirm, _purchase_labels]
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        from .sale_admin import _no_icons
+        return _no_icons(super().formfield_for_dbfield(db_field, request, **kwargs))
 
 
 from .sale_admin import make_admin  # noqa: E402

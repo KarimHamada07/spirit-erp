@@ -86,7 +86,8 @@ class Variant(models.Model):
         unique_together = ("model", "size", "color")
 
     def __str__(self):
-        return f"{self.model.name} - {self.size} - {self.color}".strip(" -")
+        # الكود الأول عشان يبان في كل حتة (فواتير التوريد، أذون الصرف، المرتجعات، الرسايل...)
+        return f"{self.model.code} — " + f"{self.model.name} - {self.size} - {self.color}".strip(" -")
 
     def clean(self):
         from .barcodes import barcode_error
@@ -1382,7 +1383,7 @@ class ProductionOrder(models.Model):
         ordering = ["-date", "-id"]
 
     def __str__(self):
-        return f"تشغيل #{self.pk} - {self.model.name}"
+        return f"تشغيل #{self.pk} - {self.model.code} {self.model.name}"
 
     @property
     def pieces(self):
@@ -1447,7 +1448,7 @@ class ProductionOrder(models.Model):
         self.status = self.DONE
         self.completed_at = timezone.now()
         self.save()
-        log_event(f"🏭 أمر تشغيل #{self.pk} اتسلّم للمخزن: {self.model.name} — {pieces} قطعة"
+        log_event(f"🏭 أمر تشغيل #{self.pk} اتسلّم للمخزن: {self.model.code} {self.model.name} — {pieces} قطعة"
                   f"\nتكلفة القطعة: {unit_cost:,.2f} (خامات {self.material_cost:,.2f})")
 
     def cancel(self):

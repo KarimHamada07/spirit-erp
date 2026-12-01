@@ -62,7 +62,7 @@ def collect(d1, d2):
         row["revenue"] += gross - inv.discount
         row["profit"] += profit
         for i in items:
-            m = model_row(i.variant.model.name)
+            m = model_row(f"{i.variant.model.code} — {i.variant.model.name}")
             m["qty"] += i.quantity
             m["revenue"] += i.quantity * i.unit_price
             m["cost"] += i.quantity * i.unit_cost
@@ -85,7 +85,7 @@ def collect(d1, d2):
         if collected:
             row["count"] += 1
             for i in o.items.all():
-                m = model_row(i.variant.model.name)
+                m = model_row(f"{i.variant.model.code} — {i.variant.model.name}")
                 m["qty"] += i.quantity
                 m["revenue"] += i.quantity * i.unit_price
                 m["cost"] += i.quantity * i.unit_cost
