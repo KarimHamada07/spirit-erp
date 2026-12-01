@@ -44,9 +44,10 @@ def _draw_label(pdf, x, y, W, H, v, bc, show_price, shop):
     pdf.setFont("AR", 7 if small else 8)
     pdf.drawRightString(x + W - 2 * mm, top - (7.5 if small else 8.5) * mm,
                         ar(" / ".join(t for t in (v.size, v.color) if t)))
-    if show_price and v.sale_price:
-        pdf.setFont("AR-B", 8 if small else 9)
-        pdf.drawString(x + 2 * mm, top - (7.5 if small else 8.5) * mm, f"{v.sale_price:,.0f} EGP")
+    # كود الصنف دايماً مكتوب، والسعر بس لو اتطلب
+    code = v.model.code + (f" · {v.sale_price:,.0f} EGP" if show_price and v.sale_price else "")
+    pdf.setFont("AR-B", 8 if small else 9)
+    pdf.drawString(x + 2 * mm, top - (7.5 if small else 8.5) * mm, ar(code))
     bc.drawOn(pdf, x + (W - bc.width) / 2, y + 3.8 * mm)
 
 
