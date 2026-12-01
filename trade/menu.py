@@ -104,6 +104,7 @@ MORE = [
         ("الأدوار والصلاحيات", "admin:auth.group", "fas fa-users-gear", "auth.view_group"),
         ("سجل المراجعة", "audit", "fas fa-clock-rotate-left", "trade.view_auditlog"),
         ("سجل النشاط وتليجرام", "activity", "fas fa-bell", "superuser"),
+        ("مسح بيانات التجربة", "reset_data", "fas fa-broom", "superuser"),
 ]
 
 # شريط الموبايل اللي تحت: أهم 4 صفحات + زرار القايمة

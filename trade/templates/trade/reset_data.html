@@ -1,0 +1,66 @@
+{% extends "admin/base.html" %}
+{% load humanize %}
+{% block content_title %}مسح بيانات التجربة{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+
+{% block content %}
+<style>
+  .rs-warn { border: 2px solid #fe0000; border-radius: 12px; padding: 14px 16px; }
+  .rs-list td { padding: 4px 10px; }
+  .rs-kept li { margin-bottom: 3px; }
+</style>
+<div class="row">
+  <div class="col-lg-7">
+    <div class="card rs-warn mb-3">
+      <h5 class="mb-2" style="color:#fe0000"><i class="fas fa-triangle-exclamation"></i> المسح ده مالوش رجوع من جوه السيستم</h5>
+      <p class="mb-2">بيمسح كل البيانات اللي اتدخلت للتجربة: الأصناف وصورها، فواتير البيع والتوريد والمرتجعات، الدفعات وحركات الخزنة،
+        المصروفات والعهد، الأونلاين وطلبات الموقع، الجرد وأذون الصرف، البصمة والمأموريات والإجازات وحساب الموظفين، وسجل النشاط.
+        والترقيم بيرجع يبدأ من 1.</p>
+      <p class="mb-0">قبل المسح بتتاخد <b>نسخة احتياطية</b> لوحدها على السيرفر (من غير صور المنتجات).</p>
+    </div>
+
+    <form method="post" class="card p-3" autocomplete="off">{% csrf_token %}
+      <label class="mb-3"><input type="checkbox" name="keep_parties" value="1" {% if keep_parties %}checked{% endif %}>
+        سيب <b>العملاء والموردين</b> (لو فيهم ناس حقيقيين)</label>
+      <div class="form-group">
+        <label for="rs-pass">كلمة السر بتاعتك</label>
+        <input id="rs-pass" type="password" name="password" class="form-control" required autocomplete="current-password">
+      </div>
+      <div class="form-group">
+        <label for="rs-confirm">اكتب كلمة <b>{{ confirm_word }}</b> عشان تأكد</label>
+        <input id="rs-confirm" name="confirm" class="form-control" required>
+      </div>
+      <button class="btn btn-danger" id="rs-go" disabled
+              data-tip="بيمسح كل بيانات التجربة ويسيب المستخدمين والصلاحيات والإعدادات"
+              onclick="return confirm('متأكد؟ هيتمسح {{ total|intcomma }} سجل.')">
+        <i class="fas fa-trash"></i> امسح بيانات التجربة</button>
+    </form>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card p-3 mb-3">
+      <h6 class="mb-2">هيتمسح ({{ total|intcomma }} سجل)</h6>
+      {% if rows %}
+      <table class="rs-list">{% for name, n in rows %}<tr><td>{{ name }}</td><td><b>{{ n|intcomma }}</b></td></tr>{% endfor %}</table>
+      {% else %}<div class="text-muted">مفيش بيانات تتمسح.</div>{% endif %}
+    </div>
+    <div class="card p-3">
+      <h6 class="mb-2">بيفضل زي ما هو</h6>
+      <ul class="rs-kept mb-0">
+        <li>المستخدمين وكلمات السر والأدوار والصلاحيات</li>
+        <li>ملفات الموظفين (المرتب، المدير، مكان البصمة، رصيد الإجازات) وأماكن الشغل</li>
+        <li>الخزن والعهد (رصيدها بيرجع صفر)، والمخازن (أرصدتها صفر)</li>
+        <li>البياعين ونسب العمولة</li>
+        <li>إعدادات المتجر ومصاريف الشحن وصور السلايدر</li>
+      </ul>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var c = document.getElementById("rs-confirm"), p = document.getElementById("rs-pass"), b = document.getElementById("rs-go");
+  function sync() { b.disabled = !(c.value.trim() === "{{ confirm_word }}" && p.value); }
+  c.addEventListener("input", sync); p.addEventListener("input", sync);
+})();
+</script>
+{% endblock %}
