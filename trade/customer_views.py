@@ -107,7 +107,7 @@ def customer_detail(request, pk):
         "can_change_seller": request.user.has_perm("trade.change_customer_seller"),
         "totals": _statement_totals(customer),
         "profit": _customer_profit(customer) if (request.user.is_superuser
-                                                  or request.user.has_perm("trade.view_expense")) else None,
+                                                  or request.user.has_perm("trade.view_reports")) else None,
     }
     return render(request, "trade/customer_detail.html", context)
 

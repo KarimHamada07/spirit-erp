@@ -53,7 +53,7 @@ def dashboard_sections(user):
     """كل واحد بيشوف في لوحة التحكم اللي يخص شغله بس (حسب صلاحياته)"""
     return {
         "sales": user.has_perm("trade.view_saleinvoice"),
-        "money": user.has_perm("trade.view_expense"),      # الربح والمصروفات وقيمة المخزون
+        "money": user.has_perm("trade.view_reports"),     # الربح والمصروفات وقيمة المخزون
         "stock": user.has_perm("trade.view_variant"),
         "customers": user.has_perm("trade.view_customer"),
         "online": user.has_perm("trade.view_onlineorder"),

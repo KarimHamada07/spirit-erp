@@ -169,7 +169,7 @@ class ConfirmPermissions(TestCase):
 
     def test_view_only_user_cannot_confirm_purchase_from_admin(self):
         from trade.models import PurchaseInvoice, PurchaseItem, Supplier
-        from trade.roles import ROLE_WAREHOUSE_EMPLOYEE, ROLE_WAREHOUSE_MANAGER
+        from trade.roles import ROLE_ACCOUNTANT, ROLE_WAREHOUSE_EMPLOYEE
         m = ClothingModel.objects.create(name="قميص", code="SH-1")
         v = Variant.objects.create(model=m, size="L", sale_price=D("300"))
         inv = PurchaseInvoice.objects.create(supplier=Supplier.objects.create(name="مصنع"), date=date(2026, 11, 1))
@@ -181,8 +181,8 @@ class ConfirmPermissions(TestCase):
         store.post(url, data)
         inv.refresh_from_db()
         self.assertFalse(inv.is_confirmed)
-        _u, wm = login("wm", ROLE_WAREHOUSE_MANAGER)
-        wm.post(url, data)
+        _u, acc = login("acc", ROLE_ACCOUNTANT)               # فواتير التوريد بقت للمحاسب (مش المخزن)
+        acc.post(url, data)
         inv.refresh_from_db()
         self.assertTrue(inv.is_confirmed)
         self.assertEqual(Variant.objects.get(pk=v.pk).quantity, 10)

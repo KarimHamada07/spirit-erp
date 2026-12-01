@@ -76,7 +76,8 @@ class CutSheetTests(TestCase):
         page = boss.get(url).content.decode()
         for t in ("BL01", "بنى C1 بوكليت كاروه", "-0.70", "استلام"):
             self.assertIn(t, page)
-        r = wh.post(reverse("cut_receive", args=[self.sheet.pk]), {"series": 2, "warehouse": Warehouse.main().pk})
+        self.assertEqual(wh.get(url).status_code, 403)                    # الإنتاج بقى لمدير الحسابات بس
+        r = boss.post(reverse("cut_receive", args=[self.sheet.pk]), {"series": 2, "warehouse": Warehouse.main().pk})
         self.assertEqual(r.status_code, 302)
         self.assertEqual(self.sheet.receipts.get().pieces, 8)
         self.assertEqual(sales.post(reverse("cut_receive", args=[self.sheet.pk]), {"series": 1}).status_code, 403)

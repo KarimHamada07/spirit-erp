@@ -51,7 +51,7 @@ MENU = [
         ("استلام المرتجعات", "return_receipts", "fas fa-dolly", "trade.receive_return"),
         ("المخازن", "admin:trade.warehouse", "fas fa-warehouse", "trade.view_warehouse"),
         ("الجرد", "stock_counts", "fas fa-clipboard-list", "trade.view_stockcount"),
-        ("اقتراحات الطلب", "reorder", "fas fa-cart-flatbed", "trade.view_purchaseinvoice"),
+        ("اقتراحات الطلب", "reorder", "fas fa-cart-flatbed", "trade.view_stockcount"),
         ("الموديلات", "admin:trade.clothingmodel", "fas fa-shirt", "trade.view_clothingmodel"),
         ("المقاسات والألوان", "admin:trade.variant", "fas fa-palette", "trade.view_variant"),
     ]),
@@ -77,10 +77,10 @@ MENU = [
         ("العمولات", "commissions", "fas fa-percent", "trade.view_cashentry"),
     ]),
     ("التقارير", [
-        ("التحليلات", "analytics", "fas fa-chart-pie", "trade.view_expense"),
-        ("تقرير الربحية", "profit_report", "fas fa-coins", "trade.view_expense"),
-        ("ربحية التجار", "customer_profit", "fas fa-hand-holding-dollar", "trade.view_expense"),
-        ("التقارير", "reports", "fas fa-file-lines", "trade.view_expense"),
+        ("التحليلات", "analytics", "fas fa-chart-pie", "trade.view_reports"),
+        ("تقرير الربحية", "profit_report", "fas fa-coins", "trade.view_reports"),
+        ("ربحية التجار", "customer_profit", "fas fa-hand-holding-dollar", "trade.view_reports"),
+        ("التقارير", "reports", "fas fa-file-lines", "trade.view_reports"),
     ]),
     ("الإدارة", [
         ("البائعين", "admin:trade.seller", "fas fa-id-badge", "trade.view_seller"),

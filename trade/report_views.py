@@ -16,7 +16,7 @@ ZERO = Decimal("0")
 
 
 def _allowed(user):
-    return user.is_superuser or user.has_perm("trade.view_expense")
+    return user.is_superuser or user.has_perm("trade.view_reports")
 
 
 def _dates(request):
