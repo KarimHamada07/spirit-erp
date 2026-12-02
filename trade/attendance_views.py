@@ -14,7 +14,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .attendance import (REPEAT_SECONDS, PunchError, check_photo, day_summary, issue_token,
+from .attendance import (current_work_day, day_filter, work_day, REPEAT_SECONDS, PunchError, check_photo, day_summary, issue_token,
                          nearest_workplace, next_kind, parse_location, use_token)
 from .exports import xlsx_response
 from .models import Attendance, Workplace
@@ -23,8 +23,8 @@ from .notify import client_ip, log_event
 
 @staff_member_required
 def my_attendance(request):
-    today = timezone.localdate()
-    punches = list(Attendance.objects.filter(user=request.user, at__date=today).order_by("at", "id"))
+    today = current_work_day()
+    punches = list(Attendance.objects.filter(user=request.user, **day_filter(today)).order_by("at", "id"))
     return render(request, "trade/attendance_me.html", {
         **admin.site.each_context(request), "title": "بصمتي",
         "token": issue_token(request.session), "kind": next_kind(request.user),
@@ -112,14 +112,14 @@ def attendance_report(request):
     if not _can_view(request.user):
         raise PermissionDenied
     d1, d2 = _dates(request)
-    qs = (Attendance.objects.filter(at__date__range=(d1, d2))
+    qs = (Attendance.objects.filter(**day_filter(d1, d2))
           .select_related("user", "workplace").order_by("user__username", "at", "id"))
     user_id = request.GET.get("user")
     if user_id:
         qs = qs.filter(user_id=user_id)
     days = OrderedDict()
     for p in qs:
-        key = (timezone.localtime(p.at).date(), p.user_id)
+        key = (work_day(p.at), p.user_id)
         days.setdefault(key, {"date": key[0], "user": p.user, "punches": []})["punches"].append(p)
     rows = []
     for row in days.values():

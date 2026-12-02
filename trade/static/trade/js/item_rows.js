@@ -34,8 +34,9 @@
       var qty = q(".si-qty", tr), price = q(".si-price", tr) || q("input[name$='-price']", tr);
       var name = q("input[name$='-item_name']", tr), cat = q("input[name$='-category']", tr), tot = q("input[name$='-line_total']", tr);
       var m = (opt.models() || {})[code.value];
-      if (!m) { if (!init) { name.value = ""; cat.value = ""; opts(color, [], ""); opts(size, [], ""); } return; }
-      name.value = m.name; cat.value = m.category;
+      if (!m) { if (!init) { if (name) name.value = ""; if (cat) cat.value = ""; opts(color, [], ""); opts(size, [], ""); } return; }
+      if (name) name.value = m.name;
+      if (cat) cat.value = m.category;           // التصنيف مش في كل الفورمز (فاتورة التوريد من غيره)
       var cc = color.value, cs = size.value;
       opts(color, uniq(m.variants.map(function (v) { return v.color; })).map(function (c) { return [c, c || "—"]; }), cc);
       var sizes = uniq(m.variants.filter(function (v) { return v.color === color.value; }).map(function (v) { return v.size; }));
@@ -43,9 +44,14 @@
       var v = m.variants.filter(function (x) { return x.color === color.value && x.size === size.value; })[0];
       var st = hint(qty, "si-stock");
       if (!v) { st.textContent = ""; return; }
-      qty.max = v.qty;
-      st.textContent = (opt.stockLabel || "الرصيد: ") + v.qty;
-      st.classList.toggle("bad", (parseInt(qty.value, 10) || 0) > v.qty);
+      if (opt.noLimit) {                       // التوريد: الكمية مالهاش حد، والرصيد للمعلومة بس
+        qty.removeAttribute("max");
+        st.textContent = "الرصيد دلوقتي: " + v.qty;
+      } else {
+        qty.max = v.qty;
+        st.textContent = (opt.stockLabel || "الرصيد: ") + v.qty;
+        st.classList.toggle("bad", (parseInt(qty.value, 10) || 0) > v.qty);
+      }
       if (opt.priceInput) {
         if (!init || !price.value) price.value = v.price.toFixed(2);
       } else if (price) {

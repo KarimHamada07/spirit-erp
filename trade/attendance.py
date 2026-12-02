@@ -116,13 +116,46 @@ def check_photo(data):
     return buf.tobytes()
 
 
+# ---------------------------------------------------------------- يوم الشغل
+# يوم الشغل بيبدأ 7:01 الصبح وبيخلص 7:00 الصبح اللي بعده (عشان اللي بيبات: انصرافه بالليل أو الفجر
+# بيتحسب على نفس يوم حضوره). كل حاجة بتجمّع البصمات بالأيام لازم تستخدم الدوال دي مش at__date.
+DAY_START_HOUR, DAY_START_MINUTE = 7, 1
+
+
+def work_day(dt):
+    """يوم الشغل اللي البصمة دي تبعه"""
+    import datetime as _dt
+
+    from django.utils import timezone
+    local = timezone.localtime(dt)
+    return (local - _dt.timedelta(hours=DAY_START_HOUR, minutes=DAY_START_MINUTE)).date()
+
+
+def current_work_day():
+    from django.utils import timezone
+    return work_day(timezone.now())
+
+
+def day_start(d):
+    """بداية يوم الشغل d (وقت بالتوقيت المحلي، aware)"""
+    import datetime as _dt
+
+    from django.utils import timezone
+    return timezone.make_aware(_dt.datetime.combine(d, _dt.time(DAY_START_HOUR, DAY_START_MINUTE)))
+
+
+def day_filter(d1, d2=None):
+    """فلتر بصمات أيام الشغل من d1 لحد d2 (شامل): at__gte / at__lt"""
+    import datetime as _dt
+    d2 = d2 or d1
+    return {"at__gte": day_start(d1), "at__lt": day_start(d2 + _dt.timedelta(days=1))}
+
+
 # ---------------------------------------------------------------- البصمة
 def next_kind(user):
-    """لو آخر بصمة النهارده حضور، اللي بعدها انصراف، وإلا حضور"""
-    from django.utils import timezone
-
+    """لو آخر بصمة في يوم الشغل ده حضور، اللي بعدها انصراف، وإلا حضور"""
     from .models import Attendance
-    last = (Attendance.objects.filter(user=user, at__date=timezone.localdate())
+    last = (Attendance.objects.filter(user=user, **day_filter(current_work_day()))
             .order_by("-at", "-id").first())
     return Attendance.OUT if last and last.kind == Attendance.IN else Attendance.IN
 

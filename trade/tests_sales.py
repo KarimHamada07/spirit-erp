@@ -724,4 +724,20 @@ class ItemCodeEverywhereTests(SalesBase):
         inv = PurchaseInvoice.objects.create(supplier=Supplier.objects.create(name="مصنع"), date=timezone.localdate())
         PurchaseItem.objects.create(invoice=inv, variant=self.v, quantity=5, unit_cost=D("100"))
         page = self.boss.get(reverse("admin:trade_purchaseinvoice_change", args=[inv.pk])).content.decode()
-        self.assertIn("H-1 — هودي - L - أسود", page)
+        self.assertIn("كود الصنف", page)
+        self.assertIn('<option value="H-1" selected>H-1 — هودي</option>', page)
+
+    def test_purchase_items_by_code(self):
+        """بند التوريد بالكود + اللون والمقاس، والكمية مالهاش حد (مش زي البيع)"""
+        from trade.models import PurchaseInvoice, Supplier
+        sup = Supplier.objects.create(name="مصنع")
+        data = {"supplier": sup.pk, "date": timezone.localdate().isoformat(), "notes": "",
+                "items-TOTAL_FORMS": "1", "items-INITIAL_FORMS": "0", "items-MIN_NUM_FORMS": "0",
+                "items-MAX_NUM_FORMS": "1000",
+                "items-0-model_code": "H-1", "items-0-color": "أسود", "items-0-size": "L",
+                "items-0-quantity": "500", "items-0-unit_cost": "", "items-0-sale_price": "550",
+                "items-0-wholesale_price": "450"}
+        r = self.boss.post(reverse("admin:trade_purchaseinvoice_add"), data)
+        self.assertEqual(r.status_code, 302, r.content.decode()[:3000])
+        it = PurchaseInvoice.objects.get().items.get()
+        self.assertEqual((it.variant_id, it.quantity, it.unit_cost), (self.v.pk, 500, D("200")))   # التكلفة افتراضي
