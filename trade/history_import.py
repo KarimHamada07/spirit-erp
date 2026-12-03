@@ -167,8 +167,9 @@ def apply(data, supplier_name, user=None):
                 last_cost[v.model_id] = cost
             # مؤكدة من غير confirm() (اللي بيطلب سعر بيع لكل صنف): المخزن اتحدث فوق
             PurchaseInvoice.objects.filter(pk=inv.pk).update(is_confirmed=True, receipt_status="ok")
-        for model_id, cost in last_cost.items():               # تكلفة الصنف = آخر سعر شراء
+        for model_id, cost in last_cost.items():               # تكلفة الصنف = آخر سعر شراء، والصنف بيتربط بمورده
             ClothingModel.objects.filter(pk=model_id).update(unit_cost=cost)
+            ClothingModel.objects.filter(pk=model_id, supplier__isnull=True).update(supplier=supplier)
     return supplier, len(by_day), created_codes
 
 

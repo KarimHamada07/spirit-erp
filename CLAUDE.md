@@ -137,6 +137,8 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
   سيري في الجملة) وإلا بيفتح `/scan/?c=`. الوسم `{% barcode %}` في `templatetags/barcode_tags.py`.
   ورق استيكر A4 على برنتر عادي `labels.SHEETS` (44 ملصق 48.5×25.4، بداية من ملصق رقم + زق بالمللي بيتفتكر في localStorage).
   بوالص الأونلاين `online_views.online_print` (3 في ورقة A4).
+- الصنف مربوط بمورده `ClothingModel.supplier` (من تكويد الصنف، أو لوحده من أول فاتورة توريد تتأكد وشيت المصنع، واقتراحات
+  الطلب بتستخدمه لو الصنف ما اتشراش قبل كده).
 - تكلفة القطعة `ClothingModel.unit_cost` من تكويد الصنف: `Variant.cost_basis` = `avg_cost` ولو صفر = `unit_cost` (بتتثبت
   وقت البيع). صفحة الصنف بتعرض المكسب قطاعي/جملة/سيري (`coding_views.item_margins`). ربحية التجار
   `profit.customer_profitability` + `report_views.customer_profit` (`view_expense`).

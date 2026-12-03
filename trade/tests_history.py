@@ -66,6 +66,7 @@ class SupplierHistoryImportTests(TestCase):
         m = ClothingModel.objects.get(code="A1008")
         self.assertEqual((m.name, m.category, m.unit_cost), ("تريكو موهير بولو", "knitwear", D("450")))
         self.assertEqual(ClothingModel.objects.get(code="F2004").unit_cost, D("410"))
+        self.assertTrue(all(m.supplier_id == sup.pk for m in ClothingModel.objects.filter(code__in=["A1008", "F2004"])))
         self.assertEqual(supplier_statement(sup)["totals"]["balance"], goods)
         # مايتسجلش مرتين
         self.c.post(self.url, {"step": "upload", "party": "مصنع  النور", "file": sheet(ROWS)})

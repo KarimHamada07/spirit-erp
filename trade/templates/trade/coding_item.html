@@ -25,6 +25,12 @@
     <div class="hint">بيتحسب بيها المكسب في القطاعي والجملة تحت. ولو الصنف لسه ما اتوردش، بتتاخد هي التكلفة وقت البيع.</div></div>
   <div class="mb-3"><label class="l">التصنيف <span class="req">*</span></label>
     <div class="opts">{% for k, v in categories %}<label><input type="radio" name="category" value="{{ k }}"{% if data.category == k %} checked{% endif %} required><span>{{ v }}</span></label>{% endfor %}</div></div>
+  <div class="mb-3"><label class="l" for="i-supplier">المورد</label>
+    <select id="i-supplier" name="supplier" class="form-control" style="max-width:420px">
+      <option value="">— من غير مورد —</option>
+      {% for pk, n in suppliers %}<option value="{{ pk }}"{% if data.supplier == pk|stringformat:"s" %} selected{% endif %}>{{ n }}</option>{% endfor %}
+    </select>
+    <div class="hint">المورد/المصنع اللي بيجيب الصنف ده. لو سيبته فاضي بيتملي لوحده من أول فاتورة توريد.</div></div>
   <div class="mb-3"><label class="l" for="i-notes">ملاحظات</label><textarea id="i-notes" name="notes" class="form-control">{{ data.notes }}</textarea></div>
   <div class="alert alert-light border">💡 أسعار البيع (قطاعي وجملة) بتتحدد من <b>فاتورة التوريد</b>، وبتتحدّث على الصنف لما الفاتورة تتأكد.</div>
   <button class="btn btn-primary btn-lg">{% if obj %}احفظ التعديل{% else %}سجّل الصنف{% endif %}</button>

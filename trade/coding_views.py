@@ -168,7 +168,7 @@ def code_item(request, pk=None):
     if request.method == "POST" and obj and request.POST.get("what") == "photos":
         return _save_photos(request, obj)
     if request.method == "POST":
-        data = {k: request.POST.get(k, "").strip() for k in ("code", "name", "category", "notes", "unit_cost")}
+        data = {k: request.POST.get(k, "").strip() for k in ("code", "name", "category", "notes", "unit_cost", "supplier")}
         sizes = list(dict.fromkeys(s.upper() for s in _list(request.POST.get("sizes"))))
         colors = list(dict.fromkeys(_list(request.POST.get("colors"))))
         series = [s.upper() for s in _list(request.POST.get("series"))] or list(sizes)
@@ -193,6 +193,7 @@ def code_item(request, pk=None):
             with transaction.atomic():
                 m = obj or ClothingModel()
                 m.code, m.name, m.category, m.notes = data["code"], data["name"], data["category"], data["notes"]
+                m.supplier = Supplier.objects.filter(pk=data["supplier"] or 0).first()
                 m.series_sizes, m.series_size = ", ".join(series), len(series)
                 m.unit_cost = unit_cost
                 m.save()
@@ -214,6 +215,7 @@ def code_item(request, pk=None):
             if v.size not in sizes:
                 sizes.append(v.size)
         data = {"code": obj.code, "name": obj.name, "category": obj.category, "notes": obj.notes,
+                "supplier": str(obj.supplier_id or ""),
                 "unit_cost": obj.unit_cost if obj.unit_cost is not None else "",
                 "sizes": ", ".join(sizes), "series": obj.series_sizes, "colors": ", ".join(dict.fromkeys(v.color for v in existing if v.color))}
     variants = sorted(existing, key=_size_key)
@@ -224,6 +226,7 @@ def code_item(request, pk=None):
     return render(request, "trade/coding_item.html", _ctx(
         request, "تعديل صنف" if obj else "تكويد صنف", obj=obj, data=data, errors=errors,
         categories=ClothingModel.CATEGORIES, variants=variants,
+        suppliers=Supplier.objects.order_by("name").values_list("pk", "name"),
         margins=item_margins(obj, variants) if obj and _can_costs(request.user) else None,
         photos=list(obj.images.all()) if obj else [],
         colors=list(dict.fromkeys(v.color for v in variants if v.color))))
