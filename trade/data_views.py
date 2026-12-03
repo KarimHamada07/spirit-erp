@@ -5,7 +5,7 @@ from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import PermissionDenied
 from django.http import Http404, HttpResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -156,22 +156,30 @@ def supplier_history(request):
         if step == "cancel":
             request.session.pop(key, None)
             return redirect("supplier_history")
+        if step == "undo":
+            sup = get_object_or_404(Supplier, pk=request.POST.get("supplier_id"))
+            n_inv, pieces, n_pay = hi.remove_history(sup)
+            log_event(f"🗑 اتمسح الحساب القديم للمورد {sup.name}: {n_inv} فاتورة"
+                      + (f" ({pieces} قطعة طلعت من المخزن)" if pieces else "")
+                      + (f" و{n_pay} دفعة قديمة" if n_pay else ""), user=request.user)
+            messages.success(request, f"اتمسح التاريخ القديم لـ {sup.name}. تقدر ترفعه تاني")
+            return redirect("supplier_history")
         if step == "confirm" and data:
             try:
-                sup, n_inv, n_pay, codes = hi.apply(data, name, request.user)
+                sup, n_inv, codes = hi.apply(data, name, request.user)
             except ValidationError as e:
                 messages.error(request, " ".join(e.messages))
                 return redirect("supplier_history")
             request.session.pop(key, None)
             t = data["totals"]
-            log_event(f"📥 اتسجّل الحساب القديم للمورد {sup.name}: {n_inv} فاتورة توريد ({t['pieces']} قطعة بـ "
-                      f"{float(t['goods']):,.2f}) و{n_pay} دفعة ({float(t['paid']):,.2f}) — الباقي {float(t['balance']):,.2f}"
+            log_event(f"📥 اتسجّلت بضاعة المورد {sup.name} القديمة: {n_inv} فاتورة توريد ({t['pieces']} قطعة بـ "
+                      f"{float(t['goods']):,.2f}) ودخلت المخزن بسعر الشراء كتكلفة"
                       + (f"\nأصناف اتكوّدت: {'، '.join(codes)}" if codes else ""), user=request.user)
             messages.success(request, f"تمام: اتسجّل حساب {sup.name} بالتفصيل. رصيده دلوقتي {sup.balance:,.2f}")
             return redirect(reverse("supplier_statement_page") + f"?supplier={sup.pk}")
     ctx = {**admin.site.each_context(request), "title": "استيراد حساب مورد قديم", "data": data, "name": name,
            "suppliers": Supplier.objects.order_by("name").values_list("name", flat=True), "lump": hi.LUMP_SIZE,
-           "headers": hi.HEADERS}
+           "headers": hi.HEADERS, "history": hi.history_suppliers()}
     if data:
         ctx.update(existing=hi.find_supplier(name), new_codes=hi.new_codes(data))
     return render(request, "trade/supplier_history.html", ctx)
