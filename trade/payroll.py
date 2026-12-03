@@ -25,13 +25,20 @@ def _minutes(t1, t2):
     return int((datetime.combine(date.min, t2) - datetime.combine(date.min, t1)).total_seconds() // 60)
 
 
+def _shift_dt(d, t, start):
+    """ميعاد الوردية t في يوم الشغل d: لو قبل بداية يوم الشغل (7:01 الصبح) يبقى في اليوم اللي بعده"""
+    dt = timezone.make_aware(datetime.combine(d, t))
+    return dt + timedelta(days=1) if dt < start else dt
+
+
 def month_bounds(period):
     y, m = (int(x) for x in period.split("-"))
     return date(y, m, 1), date(y, m, calendar.monthrange(y, m)[1])
 
 
 def month_stats(profile, period, today=None):
-    today = today or timezone.localdate()
+    from .attendance import current_work_day, day_filter, day_start, work_day
+    today = today or current_work_day()
     first, last = month_bounds(period)
     last = min(last, today)
     first = max(first, profile.start_date)   # قبل ما يتسجل في السيستم مش غياب
@@ -40,8 +47,8 @@ def month_stats(profile, period, today=None):
     leaves = list(LeaveRequest.objects.filter(user=user, status=LeaveRequest.APPROVED,
                                               start_date__lte=last, end_date__gte=first))
     punches = {}
-    for p in Attendance.objects.filter(user=user, at__date__range=(first, last)).order_by("at", "id"):
-        punches.setdefault(timezone.localtime(p.at).date(), []).append(p)
+    for p in Attendance.objects.filter(user=user, **day_filter(first, last)).order_by("at", "id"):
+        punches.setdefault(work_day(p.at), []).append(p)
     st = {"work_days": 0, "present": 0, "absent": 0, "paid_leave": 0, "unpaid_leave": 0,
           "late": 0, "early": 0, "excused": 0, "overtime": 0, "days": []}
     d = first
@@ -69,13 +76,16 @@ def month_stats(profile, period, today=None):
             row["status"] = "حضور"
             first_in = next((p for p in ps if p.kind == "in"), None)
             last_out = next((p for p in reversed(ps) if p.kind == "out"), None)
+            # مواعيد الوردية كتواريخ كاملة جوه يوم الشغل (الانصراف بعد نص الليل = نفس اليوم)
+            start_dt = _shift_dt(d, profile.shift_start, day_start(d))
+            end_dt = _shift_dt(d, profile.shift_end, day_start(d))
+            if end_dt <= start_dt:
+                end_dt += timedelta(days=1)
             if first_in:
-                t = timezone.localtime(first_in.at).time()
-                late = _minutes(profile.shift_start, t) - profile.grace_minutes
-                row["late"] = max(0, late) if late > 0 else 0
+                late = int((first_in.at - start_dt).total_seconds() // 60) - profile.grace_minutes
+                row["late"] = max(0, late)
             if last_out:
-                t = timezone.localtime(last_out.at).time()
-                diff = _minutes(t, profile.shift_end)
+                diff = int((end_dt - last_out.at).total_seconds() // 60)
                 if diff > 0:
                     row["early"] = diff
                 elif profile.count_overtime:

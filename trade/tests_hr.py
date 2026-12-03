@@ -254,3 +254,31 @@ class NightlyAndOnlineTests(TestCase):
         o.save()
         o.refresh_from_db()
         self.assertEqual(o.status_at, old)   # التعديل ما بيغيّرش يوم الربح
+
+
+class OvernightWorkDayTests(PayrollTests):
+    """يوم الشغل من 7:01 الصبح لحد 7:00 الصبح اللي بعده: اللي بيبات انصرافه بيتحسب على يوم حضوره"""
+
+    def test_work_day_boundary(self):
+        from trade.attendance import work_day
+        d = date(2026, 10, 1)
+        self.assertEqual(work_day(at(d, 7, 0)), d - timedelta(days=1))   # 7:00 = آخر اليوم اللي فات
+        self.assertEqual(work_day(at(d, 7, 1)), d)                       # 7:01 = بداية يوم جديد
+        self.assertEqual(work_day(at(d + timedelta(days=1), 3, 0)), d)   # 3 الفجر = نفس يوم الحضور
+
+    def test_overnight_checkout_is_same_day_and_overtime(self):
+        from unittest import mock
+        from trade.attendance import next_kind
+        d = date(2026, 10, 1)
+        Attendance.objects.create(user=self.emp, kind="in", at=at(d, 10, 0), latitude=0, longitude=0, inside=True)
+        with mock.patch("django.utils.timezone.now", return_value=at(d + timedelta(days=1), 3, 0)):
+            self.assertEqual(next_kind(self.emp), "out")                 # 3 الفجر: انصراف مش حضور جديد
+        with mock.patch("django.utils.timezone.now", return_value=at(d + timedelta(days=1), 7, 30)):
+            self.assertEqual(next_kind(self.emp), "in")                  # 7:30 يوم جديد: حضور
+        Attendance.objects.create(user=self.emp, kind="out", at=at(d + timedelta(days=1), 3, 0),
+                                  latitude=0, longitude=0, inside=True)
+        st = month_stats(self.p, self.period, today=date(2026, 11, 1))
+        row = next(r for r in st["days"] if r["date"] == d)
+        self.assertEqual((row["status"], row["early"], row["overtime"]), ("حضور", 0, 9 * 60))   # 18:00 ← 3:00
+        nxt = next(r for r in st["days"] if r["date"] == d + timedelta(days=2))   # 2 أكتوبر جمعة إجازة
+        self.assertEqual(nxt["status"], "غياب")                          # الانصراف ماعملش يوم حضور تاني

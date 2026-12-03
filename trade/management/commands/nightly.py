@@ -38,7 +38,8 @@ def summary(day):
         lines.append(f"📒 مديونيات العملاء: {fmt(sum(c.balance for c in debtors))} على {len(debtors)} عميل")
     staff = list(EmployeeProfile.objects.filter(is_active=True).select_related("user"))
     if staff:
-        came = set(Attendance.objects.filter(at__date=day, kind="in").values_list("user_id", flat=True))
+        from trade.attendance import day_filter
+        came = set(Attendance.objects.filter(kind="in", **day_filter(day)).values_list("user_id", flat=True))
         working = [p for p in staff if day.weekday() not in p.off_set]
         absent = [str(p) for p in working if p.user_id not in came]
         lines.append(f"👥 الحضور: {len([p for p in working if p.user_id in came])} من {len(working)}"

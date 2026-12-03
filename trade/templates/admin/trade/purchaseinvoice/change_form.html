@@ -1,0 +1,23 @@
+{% extends "admin/change_form.html" %}
+{% load static %}
+{% block extrajs %}{{ block.super }}
+{% include "admin/trade/_item_rows_css.html" %}
+<style>
+  /* بنود التوريد: الكود والصنف واسعين، والباقي صغيّر */
+  #items-group td.field-model_code { min-width: 160px; }
+  #items-group td.field-item_name { min-width: 120px; }
+  #items-group td.field-color, #items-group td.field-size { min-width: 62px; width: 70px; }
+  #items-group td.field-quantity { min-width: 58px; width: 64px; }
+  #items-group td.field-unit_cost, #items-group td.field-sale_price, #items-group td.field-wholesale_price { min-width: 66px; width: 72px; }
+  #items-group td.field-quantity input, #items-group td.field-unit_cost input, #items-group td.field-sale_price input,
+  #items-group td.field-wholesale_price input { padding-left: 4px; padding-right: 4px; }
+</style>
+{{ item_data|json_script:"item-data" }}
+<script src="{% static 'trade/js/item_rows.js' %}"></script>
+<script>
+(function () {
+  var DATA = JSON.parse(document.getElementById("item-data").textContent);
+  ItemRows({models: function () { return DATA.models; }, priceInput: true, noLimit: true});
+})();
+</script>
+{% endblock %}

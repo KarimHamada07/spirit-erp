@@ -84,11 +84,15 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
   مع كود مؤقت في الـ session (مرة واحدة، 3 دقايق)، والسيرفر بيتأكد من وجود وش بـ OpenCV
   (`opencv-python-headless`)، واللوكيشن بيتقارن بأماكن الشغل `Workplace`. الموظف اللي مالوش صلاحية
   `view_saleinvoice` بيتحوّل من لوحة التحكم لـ "بصمتي". التقرير بصلاحية `view_attendance`.
+  **يوم الشغل من 7:01 الصبح لحد 7:00 الصبح اللي بعده** (اللي بيبات انصرافه على يوم حضوره): `attendance.work_day(dt)`،
+  `current_work_day()`، `day_filter(d1, d2)` — استخدمهم بدل `at__date` في أي تجميع للبصمات (البصمة، التقرير، المرتب، nightly).
 - الموظفين: `payroll.py` (المرتب من البصمة والإجازات: اليوم = المرتب ÷ 30، والتأخير/الأوفر تايم بالدقيقة) +
   `employee_views.py` (كشف حساب `EmployeeTxn`، الإجازات `LeaveRequest` بموافقة المدير المباشر `EmployeeProfile.manager` أو
   `approve_leaverequest`؛ `employee_views.leave_approver_qs`). اعتماد المرتبات `add_employeetxn` (مدير الحسابات/الأدمن).
   `EmployeeProfile.start_date`: اللي قبله مش غياب.
 - المأموريات: `mission_views.py` (بداية/وصول/نهاية باللوكيشن، وخط السير على خريطة جوجل).
+- فاتورة التوريد في لوحة الإدارة: بنودها بالكود زي المرتجعات (`return_admin.PurchaseItemForm`، `ItemRows({noLimit: true})` من غير
+  حد للكمية، وسعر الشراء الفاضي = تكلفة الصنف). اسم الصنف `Variant.__str__` بيبدأ بالكود.
 - المرتجعات في لوحة الإدارة: `return_admin.py` (بنود بكود الصنف زي فاتورة البيع وبـ `static/trade/js/item_rows.js`؛ مرتجع المورد
   بسعر التكلفة، ومرتجع العميل: تختار العميل ← فواتيره، والسعر من الفاتورة بعد نصيبه من الخصم). طباعة مرتجع المورد
   `supplier_views.purchase_return_print`. الكشوف بالأعمدة `statements.statement_table` (PDF/Excel/الشاشة).

@@ -62,6 +62,37 @@ class PurchaseReturnItemInline:
         return _no_icons(super().formfield_for_dbfield(db_field, request, **kwargs))
 
 
+# ---------------------------------------------------------------- فاتورة التوريد
+class PurchaseItemForm(SaleItemForm):
+    """بند توريد بالكود: كود الصنف ← الاسم، واللون والمقاس اختيار، وسعر الشراء (افتراضي = تكلفة الصنف)"""
+    PRICE = "unit_cost"
+
+    class Meta:
+        from .models import PurchaseItem
+        model = PurchaseItem
+        fields = ("quantity", "unit_cost", "sale_price", "wholesale_price")
+        labels = {"quantity": "الكمية", "unit_cost": "سعر الشراء", "sale_price": "بيع قطاعي",
+                  "wholesale_price": "بيع جملة"}
+
+
+class PurchaseItemFormSet(BaseInlineFormSet):
+    def clean(self):
+        super().clean()
+        for form in self.forms:
+            data = getattr(form, "cleaned_data", None)
+            if not data or data.get("DELETE") or not form.instance.variant_id:
+                continue
+            if data.get("unit_cost") is None:
+                form.instance.unit_cost = form.cleaned_data["unit_cost"] = form.instance.variant.cost_basis
+
+
+class PurchaseItemInline:
+    form = PurchaseItemForm
+    formset = PurchaseItemFormSet
+    fields = ("model_code", "item_name", "color", "size", "quantity", "unit_cost", "sale_price", "wholesale_price")
+    extra = 1
+
+
 # ---------------------------------------------------------------- مرتجع العميل
 def net_price(sale_item):
     return (sale_item.unit_price * sale_item.invoice.net_ratio).quantize(Decimal("0.01"))

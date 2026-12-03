@@ -62,15 +62,11 @@ class VariantAdmin(admin.ModelAdmin):
     search_fields = ("barcode", "model__code", "model__name", "size", "color")
 
 
-class PurchaseItemInline(admin.TabularInline):
-    model = PurchaseItem
-    extra = 1
-    fields = ("variant", "quantity", "unit_cost", "sale_price", "wholesale_price")
-    autocomplete_fields = ("variant",)
+from . import return_admin as _ret  # noqa: E402
 
-    def formfield_for_dbfield(self, db_field, request, **kwargs):
-        from .sale_admin import _no_icons
-        return _no_icons(super().formfield_for_dbfield(db_field, request, **kwargs))
+
+class PurchaseItemInline(_ret.PurchaseItemInline, admin.TabularInline):
+    model = PurchaseItem
 
 
 def _confirm(modeladmin, request, queryset):
@@ -116,6 +112,12 @@ class PurchaseInvoiceAdmin(admin.ModelAdmin):
     date_hierarchy = "date"
     inlines = [PurchaseItemInline]
     actions = [_confirm, _purchase_labels]
+    change_form_template = "admin/trade/purchaseinvoice/change_form.html"
+
+    def render_change_form(self, request, context, *args, **kwargs):
+        from .sale_admin import item_rows_data
+        context["item_data"] = {"models": item_rows_data(cost=True)}
+        return super().render_change_form(request, context, *args, **kwargs)
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
         from .sale_admin import _no_icons
