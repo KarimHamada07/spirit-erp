@@ -1,0 +1,78 @@
+{% extends "admin/base.html" %}
+{% load humanize %}
+{% block content_title %}استيراد حساب مورد قديم{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+
+{% block content %}
+<style>
+  .sh-kpi { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  .sh-kpi div { flex: 1 1 150px; border: 1px solid var(--erp-line,#e2e2e4); border-radius: 12px; padding: 10px 14px; background: var(--erp-card,#fff); }
+  .sh-kpi small { display: block; color: var(--erp-muted,#777); }
+  .sh-kpi b { font-size: 20px; }
+  .sh-kpi .due b { color: #fe0000; }
+  .sh-tbl { font-size: 13px; }
+</style>
+
+{% if not data %}
+<form method="post" enctype="multipart/form-data" class="card card-body" style="max-width:760px">{% csrf_token %}
+  <input type="hidden" name="step" value="upload">
+  <p class="mb-2">ارفع شيت حساب المورد/المصنع من قبل السيستم. الأعمدة بالترتيب ده (أول صف عناوين):</p>
+  <p><code>{{ headers|join:" | " }}</code></p>
+  <ul class="text-muted" style="font-size:14px">
+    <li>سطر فيه <b>كود صنف</b> = بضاعة استلمناها (بتتسجل فاتورة توريد بتاريخها).</li>
+    <li>سطر من غير كود وفيه <b>الدفعات</b> = دفعة ليه، والملاحظات = نوعها (نقدي، تحويل، شيك، خيط...).</li>
+    <li>ده تاريخ قديم: <b>مابيدخلش المخزن ولا بيلمس أرصدة الخزن</b>، بيظهر في كشف حساب المورد ورصيده بس.</li>
+  </ul>
+  <div class="form-group">
+    <label for="sh-sup">اسم المورد / المصنع</label>
+    <input id="sh-sup" name="supplier" class="form-control" list="sh-sups" required autocomplete="off"
+           placeholder="لو متكوّد اختاره، ولو لأ اكتب اسمه وهيتكوّد">
+    <datalist id="sh-sups">{% for s in suppliers %}<option value="{{ s }}">{% endfor %}</datalist>
+  </div>
+  <div class="form-group"><input type="file" name="file" accept=".xlsx" required class="form-control"></div>
+  <button class="btn btn-primary" data-tip="بيقرا الشيت ويوريك معاينة قبل ما يسجّل حاجة"><i class="fas fa-eye"></i> معاينة</button>
+</form>
+{% else %}
+<div class="card card-body mb-3">
+  <h3 style="font-size:18px;font-weight:800" class="mb-2">المورد: {{ name }}
+    {% if existing %}<span class="badge badge-dark">متكوّد بالفعل</span>{% else %}<span class="badge badge-warning">هيتكوّد مورد جديد</span>{% endif %}</h3>
+  <div class="sh-kpi">
+    <div><small>بضاعة</small><b>{{ data.totals.pieces|intcomma }}</b> قطعة</div>
+    <div><small>قيمتها</small><b>{{ data.totals.goods|floatformat:2|intcomma }}</b></div>
+    <div><small>الدفعات</small><b>{{ data.totals.paid|floatformat:2|intcomma }}</b> ({{ data.payments|length }})</div>
+    <div class="due"><small>الباقي ليه</small><b>{{ data.totals.balance|floatformat:2|intcomma }}</b></div>
+    <div><small>فواتير توريد</small><b>{{ data.totals.days }}</b> (يوم لكل فاتورة)</div>
+  </div>
+  {% if data.errors %}
+  <div class="alert alert-danger"><b>الشيت فيه أخطاء، صلّحها وارفعه تاني:</b><ul class="mb-0">{% for e in data.errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  {% if new_codes %}
+  <div class="alert alert-warning mb-2"><b>{{ new_codes|length }} صنف مش متكوّد وهيتكوّد بالكود والاسم:</b>
+    {% for c, n in new_codes %}{{ c }} ({{ n }}){% if not forloop.last %}، {% endif %}{% endfor %}.
+    <br><small>الشيت مالوش مقاس ولا لون، فبنود الفواتير بتتسجل على مقاس "{{ lump }}". المقاسات والألوان الحقيقية تكوّدها من "تكويد صنف" عادي.</small></div>
+  {% endif %}
+  <div class="text-muted mb-2" style="font-size:14px">✔ مش هيدخل المخزن ✔ مش هيلمس أرصدة الخزن ✔ هيظهر في كشف حساب المورد بالتواريخ</div>
+  <div class="d-flex flex-wrap" style="gap:8px">
+    {% if not data.errors %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="step" value="confirm">
+      <button class="btn btn-primary" onclick="return confirm('تسجيل حساب {{ name|escapejs }} بالتفصيل؟')" data-tip="بيسجّل الفواتير والدفعات كلها مرة واحدة">
+        <i class="fas fa-check"></i> تأكيد وتسجيل</button></form>
+    {% endif %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="step" value="cancel">
+      <button class="btn btn-outline-secondary" data-tip="ارجع ارفع ملف تاني">إلغاء</button></form>
+  </div>
+</div>
+<div class="row">
+  <div class="col-lg-7"><div class="card"><div class="card-header"><h3 class="card-title">البضاعة ({{ data.goods|length }} سطر)</h3></div>
+    <div class="card-body p-0" style="max-height:420px;overflow:auto"><table class="table table-sm mb-0 sh-tbl">
+      <thead><tr><th>التاريخ</th><th>الكود</th><th>الصنف</th><th>العدد</th><th>السعر</th></tr></thead>
+      <tbody>{% for g in data.goods %}<tr><td>{{ g.date }}</td><td><b>{{ g.code }}</b></td><td>{{ g.name }}</td><td>{{ g.qty }}</td><td>{{ g.price }}</td></tr>{% endfor %}</tbody>
+    </table></div></div></div>
+  <div class="col-lg-5"><div class="card"><div class="card-header"><h3 class="card-title">الدفعات ({{ data.payments|length }})</h3></div>
+    <div class="card-body p-0"><table class="table table-sm mb-0 sh-tbl">
+      <thead><tr><th>التاريخ</th><th>المبلغ</th><th>النوع</th></tr></thead>
+      <tbody>{% for p in data.payments %}<tr><td>{{ p.date }}</td><td>{{ p.amount|floatformat:2|intcomma }}</td><td>{{ p.note|default:"—" }}</td></tr>{% endfor %}</tbody>
+    </table></div></div></div>
+</div>
+{% endif %}
+{% endblock %}

@@ -6,6 +6,7 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import PermissionDenied
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
@@ -120,3 +121,57 @@ def data_confirm(request, token):
     messages.success(request, f"تم استيراد {spec.title}: {counts['new']} جديد، {counts['update']} اتحدّث"
                      + (f"، {counts['skip']} كان موجود" if counts["skip"] else ""))
     return redirect("data_center")
+
+
+# ---------------------------------------------------------------- حساب مورد قديم (تاريخ بالتفصيل)
+@staff_member_required
+def supplier_history(request):
+    """رفع شيت حساب مورد/مصنع قديم ← معاينة ← تأكيد (من غير ما يلمس المخزن ولا الخزن)"""
+    from django.contrib import messages
+    from django.core.exceptions import ValidationError
+    from django.shortcuts import redirect
+
+    from . import history_import as hi
+    from .models import Supplier
+    from .notify import log_event
+    if not request.user.has_perm("trade.import_data"):
+        raise PermissionDenied
+    key = "supplier_history"
+    data, name = request.session.get(key), request.session.get(key + "_name", "")
+    if request.method == "POST":
+        step = request.POST.get("step")
+        if step == "upload":
+            f = request.FILES.get("file")
+            name = " ".join(request.POST.get("supplier", "").split())
+            if not f or not name:
+                messages.error(request, "اكتب اسم المورد واختار الملف")
+                return redirect("supplier_history")
+            try:
+                data = hi.parse(f)
+            except ValidationError as e:
+                messages.error(request, " ".join(e.messages))
+                return redirect("supplier_history")
+            request.session[key], request.session[key + "_name"] = data, name
+            return redirect("supplier_history")
+        if step == "cancel":
+            request.session.pop(key, None)
+            return redirect("supplier_history")
+        if step == "confirm" and data:
+            try:
+                sup, n_inv, n_pay, codes = hi.apply(data, name, request.user)
+            except ValidationError as e:
+                messages.error(request, " ".join(e.messages))
+                return redirect("supplier_history")
+            request.session.pop(key, None)
+            t = data["totals"]
+            log_event(f"📥 اتسجّل الحساب القديم للمورد {sup.name}: {n_inv} فاتورة توريد ({t['pieces']} قطعة بـ "
+                      f"{float(t['goods']):,.2f}) و{n_pay} دفعة ({float(t['paid']):,.2f}) — الباقي {float(t['balance']):,.2f}"
+                      + (f"\nأصناف اتكوّدت: {'، '.join(codes)}" if codes else ""), user=request.user)
+            messages.success(request, f"تمام: اتسجّل حساب {sup.name} بالتفصيل. رصيده دلوقتي {sup.balance:,.2f}")
+            return redirect(reverse("supplier_statement_page") + f"?supplier={sup.pk}")
+    ctx = {**admin.site.each_context(request), "title": "استيراد حساب مورد قديم", "data": data, "name": name,
+           "suppliers": Supplier.objects.order_by("name").values_list("name", flat=True), "lump": hi.LUMP_SIZE,
+           "headers": hi.HEADERS}
+    if data:
+        ctx.update(existing=hi.find_supplier(name), new_codes=hi.new_codes(data))
+    return render(request, "trade/supplier_history.html", ctx)

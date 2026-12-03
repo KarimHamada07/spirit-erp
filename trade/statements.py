@@ -132,8 +132,9 @@ def supplier_statement(supplier, d1=None, d2=None):
                                            "cat": "refund", "no": f"استرداد #{p.pk}",
                                            "debit": p.amount, "credit": ZERO}))
         else:
-            rows.append((p.date, 2, p.pk, {"kind": "سداد / تحت الحساب", "ref": f"سداد #{p.pk} من {p.box}",
-                                           "cat": "payment", "no": f"سداد #{p.pk}",
+            rows.append((p.date, 2, p.pk, {"kind": "سداد / تحت الحساب",
+                                           "ref": f"سداد #{p.pk} من {p.box}" + (f" — {p.notes}" if p.notes else ""),
+                                           "cat": "payment", "no": f"سداد #{p.pk}" + (f" ({p.notes})" if p.notes else ""),
                                            "debit": ZERO, "credit": p.amount}))
     entries, totals = _finish(rows, d1, d2)
     bal = totals["balance"]
