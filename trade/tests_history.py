@@ -215,3 +215,43 @@ class InvoiceImportTests(TestCase):
         page = self.c.get(self.url).content.decode()
         self.assertIn("مش ملف Excel", page)
         self.assertNotIn("تأكيد وتسجيل", page)
+
+
+class HistoryWithPaymentsTests(TestCase):
+    """علامة "سجّل الدفعات": الدفعات بتتسجل على الحساب بتاريخها ونوعها من غير ما تلمس الخزن"""
+
+    def setUp(self):
+        self.u, self.c = login("boss", ROLE_ACCOUNTS_MANAGER)
+
+    def test_supplier_payments(self):
+        url = reverse("supplier_history")
+        cash_before = CashEntry.objects.count()
+        self.c.post(url, {"step": "upload", "party": "المصنع", "file": sheet(ROWS), "with_payments": "1"})
+        self.assertIn("الدفعات (هتتسجل)", self.c.get(url).content.decode())
+        self.c.post(url, {"step": "confirm"})
+        sup = Supplier.objects.get(name="المصنع")
+        goods = D(41400 * 2 + 49200 + 16810)
+        self.assertEqual(sup.balance, goods - D(679354 + 50000))
+        self.assertEqual(SupplierPayment.objects.filter(supplier=sup).count(), 2)
+        self.assertEqual(CashEntry.objects.count(), cash_before)                     # الخزن ماتلمستش
+        st = supplier_statement(sup)
+        self.assertTrue(any("خيط" in e["no"] for e in st["entries"]))
+        self.c.post(url, {"step": "undo", "party_id": sup.pk})
+        self.assertFalse(SupplierPayment.objects.filter(supplier=sup).exists())
+        self.assertEqual(Supplier.objects.get(pk=sup.pk).balance, 0)
+
+    def test_customer_payments(self):
+        from trade.models import Customer, Payment
+        url = reverse("customer_history")
+        rows = [[datetime(2026, 10, 1), "A1008", "تريكو موهير بولو", 10, 600, 6000, None, None],
+                [datetime(2026, 10, 3), None, "دفعة", None, None, None, 2500, "تحويل"]]
+        self.c.post(url, {"step": "upload", "party": "تاجر", "file": sheet(rows), "with_payments": "1"})
+        self.c.post(url, {"step": "confirm"})
+        cust = Customer.objects.get(name="تاجر")
+        self.assertEqual(Customer.objects.with_balance().get(pk=cust.pk).balance, D("3500"))
+        p = Payment.objects.get(customer=cust)
+        self.assertEqual((p.amount, p.method, p.box), (D("2500"), "transfer", None))
+        self.assertEqual(CashEntry.objects.count(), 0)
+        self.c.post(url, {"step": "undo", "party_id": cust.pk})
+        self.assertFalse(Payment.objects.filter(customer=cust).exists())
+        self.assertEqual(Customer.objects.with_balance().get(pk=cust.pk).balance, 0)

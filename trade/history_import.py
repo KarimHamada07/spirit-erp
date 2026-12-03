@@ -129,19 +129,44 @@ def new_codes(data):
 
 
 @transaction.atomic
-def apply(data, supplier_name, user=None):
+def _supplier_payments(supplier, payments):
+    """دفعات الشيت على حساب المورد بتاريخها ونوعها، على خزنة "دفعات قبل السيستم" المقفولة من غير حركة خزنة"""
+    from .models import CashBox, SupplierPayment
+    box, _ = CashBox.objects.get_or_create(name=ARCHIVE_BOX, defaults={"method": "cash", "is_active": False,
+                                                                       "holder": "قبل السيستم"})
+    for p in payments:
+        SupplierPayment.objects.create(supplier=supplier, box=box, amount=Decimal(p["amount"]),
+                                       date=date.fromisoformat(p["date"]), notes=(p["note"] or "دفعة")[:150])
+    return len(payments)
+
+
+def _customer_payments(customer, payments):
+    """دفعات الشيت على حساب العميل بتاريخها، من غير خزنة (فلوس اتقبضت قبل السيستم)"""
+    from .models import Payment
+    methods = {"نقدي": "cash", "كاش": "cash", "تحويل": "transfer", "محفظه": "wallet", "انستاباي": "instapay"}
+    for p in payments:
+        note = p["note"] or "دفعة"
+        method = next((m for k, m in methods.items() if k in _norm(note)), "other")
+        Payment.objects.create(customer=customer, box=None, amount=Decimal(p["amount"]), method=method,
+                               date=date.fromisoformat(p["date"]), notes=f"{note[:120]} — {HISTORY_TAG}")
+    return len(payments)
+
+
+def apply(data, supplier_name, user=None, with_payments=False):
     """بيسجّل البضاعة (فواتير توريد بتاريخها + المخزن + التكلفة). بيرجّع (المورد، عدد الفواتير، الأصناف الجديدة)"""
     from .models import ClothingModel, PurchaseInvoice, PurchaseItem, Supplier, Variant
     from .notify import muted
     if data.get("errors"):
         raise ValidationError("الشيت فيه أخطاء، صلّحها الأول")
-    if not data.get("goods"):
+    if not data.get("goods") and not (with_payments and data.get("payments")):
         raise ValidationError("الشيت مافيهوش بضاعة")
     name = " ".join((supplier_name or "").split())
     if not name:
         raise ValidationError("اكتب اسم المورد/المصنع")
     supplier = find_supplier(name) or Supplier.objects.create(name=name[:100])
-    if PurchaseInvoice.objects.filter(supplier=supplier, notes__startswith=HISTORY_TAG).exists():
+    from .models import SupplierPayment
+    if (PurchaseInvoice.objects.filter(supplier=supplier, notes__startswith=HISTORY_TAG).exists()
+            or SupplierPayment.objects.filter(supplier=supplier, box__name=ARCHIVE_BOX).exists()):
         raise ValidationError(f"التاريخ القديم للمورد {supplier.name} اتسجّل قبل كده. امسحه الأول من نفس الصفحة "
                               "وبعدين ارفعه تاني")
     created_codes = []
@@ -177,16 +202,19 @@ def apply(data, supplier_name, user=None):
         for model_id, cost in last_cost.items():               # تكلفة الصنف = آخر سعر شراء، والصنف بيتربط بمورده
             ClothingModel.objects.filter(pk=model_id).update(unit_cost=cost)
             ClothingModel.objects.filter(pk=model_id, supplier__isnull=True).update(supplier=supplier)
+        if with_payments:
+            _supplier_payments(supplier, data["payments"])
     return supplier, len(by_day), created_codes
 
 
 def history_suppliers():
     """الموردين اللي ليهم تاريخ قديم متسجل: [(المورد، عدد الفواتير)]"""
-    from django.db.models import Count
+    from django.db.models import Count, Q
 
     from .models import Supplier
-    return list(Supplier.objects.filter(purchaseinvoice__notes__startswith=HISTORY_TAG)
-                .annotate(n=Count("purchaseinvoice")).order_by("name"))
+    return list(Supplier.objects.filter(Q(purchaseinvoice__notes__startswith=HISTORY_TAG)
+                                        | Q(supplier_payments__box__name=ARCHIVE_BOX))
+                .annotate(n=Count("purchaseinvoice", distinct=True)).order_by("name").distinct())
 
 
 @transaction.atomic
@@ -221,20 +249,22 @@ def find_customer(name):
 
 
 @transaction.atomic
-def apply_customer(data, customer_name, user=None):
+def apply_customer(data, customer_name, user=None, with_payments=False):
     """فواتير بيع آجل لكل يوم بتاريخها (البضاعة بتتخصم من المخزن والمكسب من تكلفة الصنف).
     الدفعات مش بتتسجل من هنا (بتنزل من شيت الخزنة). بيرجّع (العميل، عدد الفواتير، الأصناف الجديدة، أصناف رصيدها طلع بالسالب)"""
     from .models import ClothingModel, Customer, SaleInvoice, SaleItem, Variant
     from .notify import muted
     if data.get("errors"):
         raise ValidationError("الشيت فيه أخطاء، صلّحها الأول")
-    if not data.get("goods"):
+    if not data.get("goods") and not (with_payments and data.get("payments")):
         raise ValidationError("الشيت مافيهوش بضاعة")
     name = " ".join((customer_name or "").split())
     if not name:
         raise ValidationError("اكتب اسم العميل")
     customer = find_customer(name) or Customer.objects.create(name=name[:150], customer_type="credit")
-    if SaleInvoice.objects.filter(customer=customer, notes__startswith=HISTORY_TAG).exists():
+    from .models import Payment
+    if (SaleInvoice.objects.filter(customer=customer, notes__startswith=HISTORY_TAG).exists()
+            or Payment.objects.filter(customer=customer, notes__endswith=HISTORY_TAG).exists()):
         raise ValidationError(f"الحساب القديم للعميل {customer.name} اتسجّل قبل كده. امسحه الأول من نفس الصفحة "
                               "وبعدين ارفعه تاني")
     created_codes, negative = [], set()
@@ -274,21 +304,24 @@ def apply_customer(data, customer_name, user=None):
             SaleInvoice.objects.filter(pk=inv.pk).update(
                 is_confirmed=True, account_amount=total,
                 payment_plan=[{"box": "account", "amount": str(total)}])
+        if with_payments:
+            _customer_payments(customer, data["payments"])
     return customer, len(by_day), created_codes, sorted(negative)
 
 
 def history_customers():
-    from django.db.models import Count
+    from django.db.models import Count, Q
 
     from .models import Customer
-    return list(Customer.objects.filter(saleinvoice__notes__startswith=HISTORY_TAG)
-                .annotate(n=Count("saleinvoice")).order_by("name"))
+    return list(Customer.objects.filter(Q(saleinvoice__notes__startswith=HISTORY_TAG)
+                                        | Q(payments__notes__endswith=HISTORY_TAG))
+                .annotate(n=Count("saleinvoice", distinct=True)).order_by("name").distinct())
 
 
 @transaction.atomic
 def remove_customer_history(customer):
-    """بيمسح الحساب القديم للعميل: الفواتير، والبضاعة بترجع المخزن. بيرجّع (فواتير، قطع)"""
-    from .models import SaleInvoice, Variant
+    """بيمسح الحساب القديم للعميل: الفواتير (والبضاعة بترجع المخزن) ودفعات الشيت. بيرجّع (فواتير، قطع)"""
+    from .models import Payment, SaleInvoice, Variant
     from .notify import muted
     invoices = list(SaleInvoice.objects.filter(customer=customer, notes__startswith=HISTORY_TAG)
                     .prefetch_related("items"))
@@ -301,6 +334,7 @@ def remove_customer_history(customer):
                 v.save(update_fields=["quantity"])
                 pieces += it.quantity
             inv.delete()
+        Payment.objects.filter(customer=customer, notes__endswith=HISTORY_TAG).delete()
     return len(invoices), pieces
 
 

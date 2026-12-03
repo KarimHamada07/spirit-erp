@@ -150,6 +150,7 @@ def _history_page(request, kind):
     label = "المورد" if sup else "العميل"
     key = page
     data, name = request.session.get(key), request.session.get(key + "_name", "")
+    with_pay = bool(request.session.get(key + "_pay"))
     if request.method == "POST":
         step = request.POST.get("step")
         if step == "upload":
@@ -164,6 +165,7 @@ def _history_page(request, kind):
                 messages.error(request, " ".join(e.messages))
                 return redirect(page)
             request.session[key], request.session[key + "_name"] = data, name
+            request.session[key + "_pay"] = bool(request.POST.get("with_payments"))
             return redirect(page)
         if step == "cancel":
             request.session.pop(key, None)
@@ -184,10 +186,10 @@ def _history_page(request, kind):
             t = data["totals"]
             try:
                 if sup:
-                    party, n_inv, codes = hi.apply(data, name, request.user)
+                    party, n_inv, codes = hi.apply(data, name, request.user, with_payments=with_pay)
                     negative = []
                 else:
-                    party, n_inv, codes, negative = hi.apply_customer(data, name, request.user)
+                    party, n_inv, codes, negative = hi.apply_customer(data, name, request.user, with_payments=with_pay)
             except ValidationError as e:
                 messages.error(request, " ".join(e.messages))
                 return redirect(page)
@@ -195,6 +197,8 @@ def _history_page(request, kind):
             what = ("فاتورة توريد", "ودخلت المخزن بسعر الشراء كتكلفة") if sup else ("فاتورة بيع آجل", "وخرجت من المخزن")
             log_event(f"📥 اتسجّل الحساب القديم لـ{label} {party.name}: {n_inv} {what[0]} ({t['pieces']} قطعة بـ "
                       f"{float(t['goods']):,.2f}) {what[1]}"
+                      + (f"\nو{len(data['payments'])} دفعة ({float(t['paid']):,.2f}) على الحساب من غير ما تلمس الخزن"
+                         if with_pay and data["payments"] else "")
                       + (f"\nأصناف اتكوّدت: {'، '.join(codes)}" if codes else "")
                       + (f"\n⚠️ رصيدها بقى بالسالب (محتاج جرد): {'، '.join(negative)}" if negative else ""),
                       user=request.user)
@@ -208,6 +212,7 @@ def _history_page(request, kind):
                                           "هتتظبط بالجرد: " + "، ".join(negative))
             return redirect("customer_detail", party.pk)
     ctx = {**admin.site.each_context(request), "data": data, "name": name, "kind": kind, "label": label,
+           "with_pay": with_pay,
            "title": "استيراد حساب مورد قديم" if sup else "استيراد حساب عميل قديم",
            "parties": Party.objects.order_by("name").values_list("name", flat=True), "lump": hi.LUMP_SIZE,
            "headers": hi.HEADERS, "history": hi.history_suppliers() if sup else hi.history_customers()}
