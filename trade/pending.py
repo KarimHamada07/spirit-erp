@@ -44,6 +44,10 @@ def pending_items(user):
     from .employee_views import leave_approver_qs
     add("leaves", "طلبات إجازة مستنية موافقتك", leave_approver_qs(user).count(),
         reverse("leaves"), "fas fa-umbrella-beach")
+    if user.has_perm("trade.receive_purchase"):
+        add("purchase_receipts", "فواتير توريد مستنية استلام المخزن",
+            PurchaseInvoice.objects.filter(is_confirmed=False, receipt_status="").count(),
+            reverse("purchase_receipts"), "fas fa-truck-ramp-box")
     if user.has_perm("trade.receive_return"):
         from .models import PurchaseReturn, SaleReturn
         add("return_receipts", "مرتجعات مستنية استلام المخزن",

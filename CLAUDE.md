@@ -93,6 +93,8 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
 - المأموريات: `mission_views.py` (بداية/وصول/نهاية باللوكيشن، وخط السير على خريطة جوجل).
 - فاتورة التوريد في لوحة الإدارة: بنودها بالكود زي المرتجعات (`return_admin.PurchaseItemForm`، `ItemRows({noLimit: true})` من غير
   حد للكمية، وسعر الشراء الفاضي = تكلفة الصنف). اسم الصنف `Variant.__str__` بيبدأ بالكود.
+  استلام المخزن "على العمى": `dispatch_views.purchase_receipts` (صلاحية `receive_purchase`، مدير المخزن) بيكتب العدد من غير ما يشوف
+  الكمية ← `PurchaseItem.received_qty`؛ مطابق = `confirm()` و`receipt_status="ok"`، فرق = `"diff"` + رسالة للمحاسب بالتفاصيل.
 - المرتجعات في لوحة الإدارة: `return_admin.py` (بنود بكود الصنف زي فاتورة البيع وبـ `static/trade/js/item_rows.js`؛ مرتجع المورد
   بسعر التكلفة، ومرتجع العميل: تختار العميل ← فواتيره، والسعر من الفاتورة بعد نصيبه من الخصم). طباعة مرتجع المورد
   `supplier_views.purchase_return_print`. الكشوف بالأعمدة `statements.statement_table` (PDF/Excel/الشاشة).

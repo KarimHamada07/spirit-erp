@@ -1,0 +1,27 @@
+{% extends "admin/base.html" %}
+{% block content_title %}استلام التوريد{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+{% block content %}
+<div class="alert alert-light border mb-3">عدّ البضاعة اللي وصلت واكتب <b>العدد اللي استلمته فعلاً</b> لكل صنف. لو مطابق للفاتورة
+  بتتأكد والبضاعة بتدخل المخزن على طول، ولو فيه فرق المحاسب بيراجعها.</div>
+{% for inv in invoices %}
+<form method="post" class="card mb-3" data-confirm="متأكد من العدد اللي كتبته لفاتورة #{{ inv.pk }}؟">{% csrf_token %}
+  <input type="hidden" name="pk" value="{{ inv.pk }}">
+  <div class="card-header d-flex flex-wrap justify-content-between align-items-center" style="gap:8px">
+    <h3 class="card-title mb-0">فاتورة توريد #{{ inv.pk }} — {{ inv.supplier }}</h3>
+    <small class="text-muted">{{ inv.date|date:"d/m/Y" }} · المخزن: <b>{{ inv.warehouse|default:"المخزن الرئيسي" }}</b>
+      {% if inv.receipt_status == "diff" %}<span class="badge badge-warning ml-1">اتعدّت قبل كده وفيه فرق — المحاسب بيراجع، وتقدر تعيد العد</span>{% endif %}</small>
+  </div>
+  <div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0">
+    <thead><tr><th>كود الصنف</th><th>اسم الصنف</th><th>اللون</th><th>المقاس</th><th style="width:140px">العدد اللي استلمته</th></tr></thead>
+    <tbody>{% for it in inv.items.all %}<tr>
+      <td><b>{{ it.variant.model.code }}</b></td><td>{{ it.variant.model.name }}</td><td>{{ it.variant.color|default:"—" }}</td>
+      <td>{{ it.variant.size }}</td>
+      <td><input type="number" name="q_{{ it.pk }}" min="0" required class="form-control form-control-sm" inputmode="numeric"
+                 data-tip="اكتب العدد اللي عدّيته بإيدك"></td></tr>{% endfor %}</tbody>
+  </table></div></div>
+  <div class="card-footer"><button class="btn btn-primary" data-tip="بيقارن عددك بالفاتورة: لو مطابق البضاعة بتدخل المخزن">
+    <i class="fas fa-check"></i> سجّل الاستلام</button></div>
+</form>
+{% empty %}<div class="card"><div class="card-body text-muted">مفيش فواتير توريد مستنية استلام.</div></div>{% endfor %}
+{% endblock %}

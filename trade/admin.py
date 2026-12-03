@@ -67,6 +67,9 @@ from . import return_admin as _ret  # noqa: E402
 
 class PurchaseItemInline(_ret.PurchaseItemInline, admin.TabularInline):
     model = PurchaseItem
+    # عدّ المخزن (استلام التوريد) بيظهر للمحاسب جنب كمية الفاتورة عشان يشوف الفرق
+    fields = _ret.PurchaseItemInline.fields + ("received_qty",)
+    readonly_fields = ("received_qty",)
 
 
 def _confirm(modeladmin, request, queryset):
@@ -106,8 +109,17 @@ class PurchaseStatusFilter(ConfirmedFilter):
 
 @admin.register(PurchaseInvoice)
 class PurchaseInvoiceAdmin(admin.ModelAdmin):
-    list_display = ("id", "supplier", "date", "total", "is_confirmed")
+    list_display = ("id", "supplier", "date", "total", "is_confirmed", "receipt_display")
     list_filter = (PurchaseStatusFilter, "supplier")
+
+    @admin.display(description="استلام المخزن")
+    def receipt_display(self, obj):
+        from django.utils.html import format_html
+        if obj.receipt_status == "diff":
+            return format_html('<span style="color:#fe0000;font-weight:700">⚠ فيه فرق</span>')
+        if obj.receipt_status == "ok":
+            return "✓ مطابق"
+        return "—"
     search_fields = ("supplier__name", "=id")
     date_hierarchy = "date"
     inlines = [PurchaseItemInline]

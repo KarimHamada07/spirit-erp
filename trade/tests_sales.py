@@ -741,3 +741,37 @@ class ItemCodeEverywhereTests(SalesBase):
         self.assertEqual(r.status_code, 302, r.content.decode()[:3000])
         it = PurchaseInvoice.objects.get().items.get()
         self.assertEqual((it.variant_id, it.quantity, it.unit_cost), (self.v.pk, 500, D("200")))   # التكلفة افتراضي
+
+
+class BlindPurchaseReceiptTests(SalesBase):
+    """مدير المخزن بيستلم التوريد من غير ما يشوف الكمية: مطابق = الفاتورة بتتأكد، فرق = المحاسب بيتبلّغ"""
+
+    def make_invoice(self, qty=10):
+        from trade.models import PurchaseInvoice, PurchaseItem, Supplier
+        inv = PurchaseInvoice.objects.create(supplier=Supplier.objects.create(name="مصنع"), date=timezone.localdate())
+        it = PurchaseItem.objects.create(invoice=inv, variant=self.v, quantity=qty, unit_cost=D("200"))
+        return inv, it
+
+    def test_blind_receipt(self):
+        from trade.models import ActivityLog
+        from trade.roles import ROLE_WAREHOUSE_MANAGER
+        _w, wm = login("wm", ROLE_WAREHOUSE_MANAGER)
+        inv, it = self.make_invoice(qty=10)
+        url = reverse("purchase_receipts")
+        page = wm.get(url).content.decode()
+        self.assertIn("H-1", page)
+        self.assertNotIn('value="10"', page)                                   # الكمية مش ظاهرة
+        self.assertEqual(self.sales.get(url).status_code, 403)
+        wm.post(url, {"pk": inv.pk, f"q_{it.pk}": 9})                          # فرق
+        inv.refresh_from_db()
+        self.assertEqual((inv.is_confirmed, inv.receipt_status), (False, "diff"))
+        msg = ActivityLog.objects.filter(audience="accountant").first().text
+        self.assertIn("الفاتورة 10 — المخزن عدّ 9", msg)
+        self.assertIn("H-1", wm.get(url).content.decode())                     # يقدر يعيد العد
+        wm.post(url, {"pk": inv.pk, f"q_{it.pk}": 10})                         # مطابق
+        inv.refresh_from_db()
+        self.assertEqual((inv.is_confirmed, inv.receipt_status), (True, "ok"))
+        self.assertEqual(Variant.objects.get(pk=self.v.pk).quantity, 60)       # 50 + 10
+        self.assertNotIn("H-1", wm.get(url).content.decode())
+        admin_page = self.boss.get(reverse("admin:trade_purchaseinvoice_changelist")).content.decode()
+        self.assertIn("✓ مطابق", admin_page)

@@ -79,7 +79,8 @@ ROLE_PERMISSIONS = {
     + ["view_stockcount", "view_stockcountline"] + _WEB_ORDERS + ["view_productimage"]
     + ["approve_custodyclearance", "change_custodyclearance", "view_custodyclearance"],
 
-    ROLE_WAREHOUSE_MANAGER: _STOCK_READ + _STOCK_WRITE + _ONLINE + _TRANSFERS + ["prepare_saleinvoice", "receive_return"]
+    ROLE_WAREHOUSE_MANAGER: _STOCK_READ + _STOCK_WRITE + _ONLINE + _TRANSFERS + ["prepare_saleinvoice", "receive_return",
+                                                                                   "receive_purchase"]
     + ["view_activitylog"] + _RETURNS_PURCHASE + _STOCKCOUNT + _WEB_ORDERS + _WEB_PRODUCTS,
 
     # الخزن بتظهرله اختيارات بس في البيع والتحصيل (من غير صفحة الخزينة وأرصدتها)

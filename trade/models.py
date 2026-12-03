@@ -291,10 +291,18 @@ class PurchaseInvoice(models.Model):
                                   verbose_name="المخزن", help_text="البضاعة هتدخل أنهي مخزن (فاضي = المخزن الرئيسي)")
     notes = models.TextField("ملاحظات", blank=True)
     is_confirmed = models.BooleanField("مؤكدة", default=False, editable=False)
+    # استلام المخزن "على العمى": المخزن بيكتب اللي عدّه من غير ما يشوف كمية الفاتورة، والسيستم بيقارن
+    RECEIPT_STATUSES = [("", "لسه ما اتعدّش"), ("ok", "مطابق"), ("diff", "فيه فرق")]
+    receipt_status = models.CharField("استلام المخزن", max_length=4, choices=RECEIPT_STATUSES, blank=True,
+                                      default="", editable=False)
+    received_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="+", editable=False, verbose_name="استلمها")
+    received_at = models.DateTimeField("وقت الاستلام", null=True, blank=True, editable=False)
 
     class Meta:
         verbose_name = "فاتورة توريد"
         verbose_name_plural = "فواتير التوريد"
+        permissions = [("receive_purchase", "استلام بضاعة التوريد في المخزن (من غير ما يشوف الكمية)")]
 
     def __str__(self):
         return f"توريد #{self.pk} - {self.supplier}"
@@ -335,6 +343,7 @@ class PurchaseItem(models.Model):
     # سعر البيع بيتحدد من فاتورة التوريد: وقت تأكيد الفاتورة بيتحدّث على الصنف (فاضي = سعره زي ما هو)
     sale_price = models.DecimalField("سعر بيع القطاعي", max_digits=12, decimal_places=2, null=True, blank=True)
     wholesale_price = models.DecimalField("سعر بيع الجملة", max_digits=12, decimal_places=2, null=True, blank=True)
+    received_qty = models.PositiveIntegerField("اللي المخزن عدّه", null=True, blank=True, editable=False)
 
     class Meta:
         verbose_name = "بند توريد"
