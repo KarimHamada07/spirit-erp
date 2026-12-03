@@ -48,6 +48,7 @@ MENU = [
         ("المخزون", "inventory", "fas fa-boxes-stacked", "trade.view_variant"),
         ("إذن صرف", "dispatch_list", "fas fa-dolly-flatbed", "trade.view_stocktransfer"),
         ("طلبات الصرف", "prep_requests", "fas fa-boxes-packing", "trade.prepare_saleinvoice"),
+        ("استلام التوريد", "purchase_receipts", "fas fa-truck-ramp-box", "trade.receive_purchase"),
         ("استلام المرتجعات", "return_receipts", "fas fa-dolly", "trade.receive_return"),
         ("المخازن", "admin:trade.warehouse", "fas fa-warehouse", "trade.view_warehouse"),
         ("الجرد", "stock_counts", "fas fa-clipboard-list", "trade.view_stockcount"),

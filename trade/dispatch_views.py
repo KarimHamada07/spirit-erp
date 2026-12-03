@@ -140,6 +140,63 @@ def deliveries(request):
 
 
 
+# ---------------------------------------------------------------- استلام التوريد (المخزن، على العمى)
+@staff_member_required
+def purchase_receipts(request):
+    """فواتير التوريد اللي لسه ما اتأكدتش: المخزن بيكتب العدد اللي استلمه من غير ما يشوف كمية الفاتورة.
+    لو كله مطابق الفاتورة بتتأكد (البضاعة تدخل المخزن)، ولو فيه فرق المحاسب بيتبلّغ بالتفاصيل وهو اللي يراجع."""
+    from .models import PurchaseInvoice
+    _need(request.user, "trade.receive_purchase")
+    if request.method == "POST":
+        inv = get_object_or_404(PurchaseInvoice.objects.select_related("supplier", "warehouse"),
+                                pk=request.POST.get("pk"), is_confirmed=False)
+        items = list(inv.items.select_related("variant__model"))
+        counts = {}
+        for it in items:
+            raw = (request.POST.get(f"q_{it.pk}") or "").strip()
+            try:
+                counts[it.pk] = int(raw)
+                if counts[it.pk] < 0:
+                    raise ValueError
+            except ValueError:
+                messages.error(request, f"اكتب العدد اللي استلمته لكل صنف ({it.variant})")
+                return redirect("purchase_receipts")
+        diffs = []
+        for it in items:
+            it.received_qty = counts[it.pk]
+            it.save(update_fields=["received_qty"])
+            if it.received_qty != it.quantity:
+                diffs.append(f"• {it.variant}: الفاتورة {it.quantity} — المخزن عدّ {it.received_qty}")
+        inv.received_by, inv.received_at = request.user, timezone.now()
+        where = inv.warehouse or "المخزن الرئيسي"
+        if diffs:
+            inv.receipt_status = "diff"
+            inv.save(update_fields=["receipt_status", "received_by", "received_at"])
+            log_event(f"⚠️ فرق في استلام فاتورة توريد #{inv.pk} ({inv.supplier}):\n" + "\n".join(diffs)
+                      + "\nالفاتورة ما اتأكدتش. راجعها وعدّل الكمية أو اطلب إعادة العد.", user=request.user,
+                      audience="accountant")
+            messages.warning(request, f"اتسجل العدد لفاتورة #{inv.pk}. فيه فرق عن الفاتورة، والمحاسب هيراجعها "
+                                      "(ممكن تعيد العد لو حابب)")
+            return redirect("purchase_receipts")
+        inv.receipt_status = "ok"
+        inv.save(update_fields=["receipt_status", "received_by", "received_at"])
+        try:
+            inv.confirm()
+        except ValidationError as e:
+            log_event(f"📦 المخزن استلم فاتورة توريد #{inv.pk} ({inv.supplier}) والعدد مطابق، بس الفاتورة مااتأكدتش: "
+                      + " ".join(e.messages), user=request.user, audience="accountant")
+            messages.warning(request, f"العدد مطابق لفاتورة #{inv.pk}، والفاتورة مستنية المحاسب يكمّل بياناتها")
+            return redirect("purchase_receipts")
+        log_event(f"📦 المخزن استلم فاتورة توريد #{inv.pk} ({inv.supplier}) في {where} — العدد مطابق "
+                  f"({sum(counts.values())} قطعة) والبضاعة دخلت المخزن", user=request.user)
+        messages.success(request, f"تمام: فاتورة #{inv.pk} مطابقة والبضاعة دخلت {where}")
+        return redirect("purchase_receipts")
+    invoices = (PurchaseInvoice.objects.filter(is_confirmed=False).exclude(receipt_status="ok")
+                .select_related("supplier", "warehouse").prefetch_related("items__variant__model").order_by("id"))
+    return render(request, "trade/purchase_receipts.html", {
+        **admin.site.each_context(request), "title": "استلام التوريد", "invoices": invoices})
+
+
 # ---------------------------------------------------------------- استلام المرتجعات (المخزن)
 @staff_member_required
 def return_receipts(request):
