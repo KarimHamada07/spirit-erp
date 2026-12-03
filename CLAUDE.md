@@ -74,7 +74,8 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
   `opening_balance` على العميل والمورد داخل في الأرصدة والكشوف وأعمار المديونيات.
 - `data_io.py` + `data_views.py` — استيراد/تصدير Excel (فورم ← رفع ← معاينة ← تأكيد). كل نوع `Spec`؛
   الاستيراد ذري، وبيكتم رسايل تليجرام (`notify.muted`) ويبعت رسالة ملخص واحدة. محتاج صلاحية
-  `trade.import_data`.
+  `trade.import_data`. حساب مورد قديم بالتفصيل: `history_import.py` + `data_views.supplier_history` (فواتير توريد لكل يوم متعلّمة
+  مؤكدة من غير `confirm()` = من غير مخزن، ودفعات على خزنة مقفولة "دفعات قبل السيستم" من غير `CashEntry`، والصنف الجديد بمقاس "مجمّع").
 - العهدة: `custody_views.py`. العهدة العامة (`custody_summary`) = المقبوضات − المصروفات − اللي اتسلّم.
   التسليم بيتسجل على `CustodyHolder` (موظف بيتختار بحسابه، أو اسم بيتكتب من بره؛ `resolve_holder`
   بيعمله لوحده أول مرة)، ورصيده = اللي استلمه − تصفيات

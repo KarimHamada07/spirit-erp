@@ -25,6 +25,13 @@
   <div><b>4</b>دوس تأكيد، والبيانات تتسجل كلها مرة واحدة</div>
 </div>
 
+{% if perms.trade.import_data %}
+<div class="alert alert-light border d-flex flex-wrap align-items-center justify-content-between" style="gap:10px">
+  <span><b>حساب مورد/مصنع قديم بالتفصيل؟</b> (فواتير ودفعات من قبل السيستم، من غير ما يلمس المخزن والخزن)</span>
+  <a href="{% url 'supplier_history' %}" class="btn btn-sm btn-dark" data-tip="ارفع شيت حساب المورد القديم بالتاريخ والأصناف والدفعات">
+    <i class="fas fa-file-import"></i> استيراد حساب مورد قديم</a>
+</div>
+{% endif %}
 <div class="row">
 {% for c in cards %}
   <div class="col-lg-6" id="{{ c.spec.key }}">
