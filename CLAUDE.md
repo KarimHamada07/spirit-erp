@@ -79,6 +79,9 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
   الدفعات بتنزل من شيت حركة الخزنة. `remove_history` بيمسح اللي اتسجل ولو دخل المخزن بيطلّعه). وبنفس الشكل حساب عميل قديم
   (`customer_history` / `apply_customer`): فاتورة بيع آجل جملة لكل يوم، متعلّمة مؤكدة من غير `confirm()`، والكمية بتخرج من المخزن
   (ممكن بالسالب لحد الجرد) و`unit_cost` = `cost_basis`؛ `remove_customer_history` بيرجّع البضاعة.
+  فواتير بيع Excel لعميل متكوّد (`data_views.invoice_import` + `history_import.parse_invoices/apply_invoices`): شيت لكل فاتورة
+  (`Invoice No.`/`Date` فوق، `CODE|Discription|color|Qty|Price`، الخصم نسبة أو مبلغ تحت)، كذا ملف مرة واحدة، كلها على العميل المختار
+  آجل بخصمها، والبضاعة بتخرج من المخزن على مقاس "مجمّع" باللون؛ نفس الرقم لنفس العميل مابيتكررش (`INVOICE_TAG` في notes).
 - العهدة: `custody_views.py`. العهدة العامة (`custody_summary`) = المقبوضات − المصروفات − اللي اتسلّم.
   التسليم بيتسجل على `CustodyHolder` (موظف بيتختار بحسابه، أو اسم بيتكتب من بره؛ `resolve_holder`
   بيعمله لوحده أول مرة)، ورصيده = اللي استلمه − تصفيات

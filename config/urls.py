@@ -32,6 +32,7 @@ from trade.stock_views import inventory, inventory_detail, purchase_confirm
 from trade.treasury_views import (commissions_view, daily_close_view,
                                   treasury, treasury_action)
 from trade.data_views import customer_history as data_views_customer_history
+from trade.data_views import invoice_import as data_views_invoice_import
 from trade.data_views import supplier_history as data_views_supplier_history
 from trade.data_views import data_center, data_confirm, data_file, data_preview, data_upload
 from trade.debt_views import debt_followup_add, debts
@@ -126,6 +127,7 @@ urlpatterns = [
     path("data/", data_center, name="data_center"),
     path("data/supplier-history/", data_views_supplier_history, name="supplier_history"),
     path("data/customer-history/", data_views_customer_history, name="customer_history"),
+    path("data/invoices/", data_views_invoice_import, name="invoice_import"),
     path("data/<str:key>/<str:kind>.xlsx", data_file, name="data_file"),
     path("data/<str:key>/upload/", data_upload, name="data_upload"),
     path("data/preview/<str:token>/", data_preview, name="data_preview"),

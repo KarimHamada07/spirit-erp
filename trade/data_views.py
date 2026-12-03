@@ -214,3 +214,61 @@ def _history_page(request, kind):
     if data:
         ctx.update(existing=(hi.find_supplier if sup else hi.find_customer)(name), new_codes=hi.new_codes(data))
     return render(request, "trade/supplier_history.html", ctx)
+
+
+# ---------------------------------------------------------------- فواتير بيع ورقية لعميل (ملف لكل فاتورة)
+@staff_member_required
+def invoice_import(request):
+    """تختار العميل المتكوّد ← ترفع فواتيره Excel كلها مرة واحدة (شيت لكل فاتورة، وينفع كذا ملف) ← معاينة ← تأكيد.
+    الفواتير كلها بتتسجل على العميل ده آجل، والبضاعة بتخرج من المخزن."""
+    from django.core.exceptions import ValidationError
+
+    from . import history_import as hi
+    from .models import Customer
+    from .notify import log_event
+    if not request.user.has_perm("trade.import_data"):
+        raise PermissionDenied
+    key = "invoice_import"
+    data = request.session.get(key)
+    customer = Customer.objects.filter(pk=request.session.get(key + "_customer") or 0).first() if data else None
+    if request.method == "POST":
+        step = request.POST.get("step")
+        if step == "upload":
+            files = request.FILES.getlist("files")
+            customer = Customer.objects.filter(pk=request.POST.get("customer") or 0).first()
+            if customer is None:
+                messages.error(request, "اختار العميل الأول (لو مش متكوّد كوّده من \"تكويد عميل\")")
+                return redirect(key)
+            if not files:
+                messages.error(request, "اختار ملفات الفواتير")
+                return redirect(key)
+            if len(files) > 200:
+                messages.error(request, "أقصى عدد 200 ملف في المرة")
+                return redirect(key)
+            request.session[key], request.session[key + "_customer"] = hi.parse_invoices(files), customer.pk
+            return redirect(key)
+        if step == "cancel":
+            request.session.pop(key, None)
+            return redirect(key)
+        if step == "confirm" and data and customer:
+            try:
+                done, skipped, _new, codes = hi.apply_invoices(data, request.user, customer=customer)
+            except ValidationError as e:
+                messages.error(request, " ".join(e.messages))
+                return redirect(key)
+            request.session.pop(key, None)
+            bal = Customer.objects.with_balance().get(pk=customer.pk).balance
+            log_event(f"🧾 اتسجّل {len(done)} فاتورة بيع للعميل {customer.name} من ملفات Excel (آجل، والبضاعة خرجت من "
+                      f"المخزن) — مديونيته دلوقتي {bal:,.2f}"
+                      + (f"\nاتخطّى {len(skipped)} فاتورة متسجلة قبل كده" if skipped else "")
+                      + (f"\nأصناف اتكوّدت: {'، '.join(codes)}" if codes else ""), user=request.user)
+            messages.success(request, f"اتسجّل {len(done)} فاتورة على {customer.name}، ومديونيته دلوقتي {bal:,.2f}"
+                             + (f". اتخطّى {len(skipped)} متسجلين قبل كده ({'، '.join(skipped)})" if skipped else ""))
+            return redirect("customer_detail", customer.pk)
+    ctx = {**admin.site.each_context(request), "title": "استيراد فواتير بيع", "data": data, "customer": customer,
+           "lump": hi.LUMP_SIZE, "customers": Customer.objects.order_by("name").values_list("pk", "name")}
+    if data and customer:
+        for inv in data["invoices"]:
+            inv["other_name"] = bool(inv["customer"]) and not hi.same_name(inv["customer"], customer.name)
+        ctx["new_codes"] = hi.invoice_codes(data)
+    return render(request, "trade/invoice_import.html", ctx)

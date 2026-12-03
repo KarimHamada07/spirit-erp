@@ -19,6 +19,7 @@
      data-tip="شيت حساب مصنع/مورد: البضاعة بتدخل المخزن">حساب مورد / مصنع</a>
   <a href="{% url 'customer_history' %}" class="btn btn-sm {% if kind == 'customer' %}btn-dark{% else %}btn-outline-dark{% endif %}"
      data-tip="كشف حساب عميل: فواتير بيع آجل والبضاعة بتخرج من المخزن">حساب عميل</a>
+  <a href="{% url 'invoice_import' %}" class="btn btn-sm btn-outline-dark" data-tip="فواتير بيع Excel: ملف (أو شيت) لكل فاتورة">فواتير بيع</a>
 </div>
 
 {% if not data %}
