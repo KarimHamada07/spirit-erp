@@ -167,8 +167,9 @@ def apply(data, supplier_name, user=None):
                 last_cost[v.model_id] = cost
             # مؤكدة من غير confirm() (اللي بيطلب سعر بيع لكل صنف): المخزن اتحدث فوق
             PurchaseInvoice.objects.filter(pk=inv.pk).update(is_confirmed=True, receipt_status="ok")
-        for model_id, cost in last_cost.items():               # تكلفة الصنف = آخر سعر شراء
+        for model_id, cost in last_cost.items():               # تكلفة الصنف = آخر سعر شراء، والصنف بيتربط بمورده
             ClothingModel.objects.filter(pk=model_id).update(unit_cost=cost)
+            ClothingModel.objects.filter(pk=model_id, supplier__isnull=True).update(supplier=supplier)
     return supplier, len(by_day), created_codes
 
 
@@ -203,3 +204,94 @@ def remove_history(supplier):
         if box:
             n_pay, _ = SupplierPayment.objects.filter(supplier=supplier, box=box).delete()
     return len(invoices), pieces, n_pay
+
+
+# ---------------------------------------------------------------- حساب عميل قديم (نفس شكل الشيت)
+def find_customer(name):
+    from .models import Customer
+    key = _norm(name)
+    return next((c for c in Customer.objects.all() if _norm(c.name) == key), None)
+
+
+@transaction.atomic
+def apply_customer(data, customer_name, user=None):
+    """فواتير بيع آجل لكل يوم بتاريخها (البضاعة بتتخصم من المخزن والمكسب من تكلفة الصنف).
+    الدفعات مش بتتسجل من هنا (بتنزل من شيت الخزنة). بيرجّع (العميل، عدد الفواتير، الأصناف الجديدة، أصناف رصيدها طلع بالسالب)"""
+    from .models import ClothingModel, Customer, SaleInvoice, SaleItem, Variant
+    from .notify import muted
+    if data.get("errors"):
+        raise ValidationError("الشيت فيه أخطاء، صلّحها الأول")
+    if not data.get("goods"):
+        raise ValidationError("الشيت مافيهوش بضاعة")
+    name = " ".join((customer_name or "").split())
+    if not name:
+        raise ValidationError("اكتب اسم العميل")
+    customer = find_customer(name) or Customer.objects.create(name=name[:150], customer_type="credit")
+    if SaleInvoice.objects.filter(customer=customer, notes__startswith=HISTORY_TAG).exists():
+        raise ValidationError(f"الحساب القديم للعميل {customer.name} اتسجّل قبل كده. امسحه الأول من نفس الصفحة "
+                              "وبعدين ارفعه تاني")
+    created_codes, negative = [], set()
+    with muted():
+        models = {}
+        for code, item_name in new_codes(data):
+            cat = "knitwear" if "تريكو" in item_name else ""
+            models[code] = ClothingModel.objects.create(code=code, name=(item_name or code)[:100], category=cat)
+            created_codes.append(code)
+        variants = {}
+
+        def variant_for(code):
+            if code not in variants:
+                m = models.get(code) or ClothingModel.objects.get(code__iexact=code)
+                variants[code] = Variant.objects.get_or_create(model=m, size=LUMP_SIZE, color="")[0]
+            return variants[code]
+
+        by_day = OrderedDict()
+        for g in sorted(data["goods"], key=lambda x: (x["date"], x["row"])):
+            by_day.setdefault(g["date"], []).append(g)
+        for day, lines in by_day.items():
+            inv = SaleInvoice.objects.create(customer=customer, seller=customer.seller, date=date.fromisoformat(day),
+                                             payment_type="credit", channel="wholesale", created_by=user,
+                                             notes=f"{HISTORY_TAG} (من كشف العميل) — {IN_STOCK_TAG}")
+            total = Decimal(0)
+            for g in lines:
+                v = Variant.objects.select_for_update().get(pk=variant_for(g["code"].upper()).pk)
+                price = Decimal(g["price"])
+                SaleItem.objects.create(invoice=inv, variant=v, quantity=g["qty"], unit_price=price,
+                                        unit_cost=v.cost_basis)
+                v.quantity -= g["qty"]                         # خرجت من المخزن (ممكن تبقى بالسالب لحد الجرد)
+                v.save(update_fields=["quantity"])
+                if v.quantity < 0:
+                    negative.add(v.model.code)
+                total += price * g["qty"]
+            # مؤكدة من غير confirm() (اللي بيرفض لو الرصيد مش كفاية): المخزن اتحدث فوق، والفاتورة كلها على الحساب
+            SaleInvoice.objects.filter(pk=inv.pk).update(
+                is_confirmed=True, account_amount=total,
+                payment_plan=[{"box": "account", "amount": str(total)}])
+    return customer, len(by_day), created_codes, sorted(negative)
+
+
+def history_customers():
+    from django.db.models import Count
+
+    from .models import Customer
+    return list(Customer.objects.filter(saleinvoice__notes__startswith=HISTORY_TAG)
+                .annotate(n=Count("saleinvoice")).order_by("name"))
+
+
+@transaction.atomic
+def remove_customer_history(customer):
+    """بيمسح الحساب القديم للعميل: الفواتير، والبضاعة بترجع المخزن. بيرجّع (فواتير، قطع)"""
+    from .models import SaleInvoice, Variant
+    from .notify import muted
+    invoices = list(SaleInvoice.objects.filter(customer=customer, notes__startswith=HISTORY_TAG)
+                    .prefetch_related("items"))
+    pieces = 0
+    with muted():
+        for inv in invoices:
+            for it in inv.items.all():
+                v = Variant.objects.select_for_update().get(pk=it.variant_id)
+                v.quantity += it.quantity
+                v.save(update_fields=["quantity"])
+                pieces += it.quantity
+            inv.delete()
+    return len(invoices), pieces

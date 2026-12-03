@@ -43,6 +43,9 @@ class ClothingModel(models.Model):
     unit_cost = models.DecimalField(
         "تكلفة القطعة", max_digits=12, decimal_places=2, null=True, blank=True,
         help_text="من تكويد الصنف: بيتحسب بيها المكسب في كل نوع بيع، وبتتاخد وقت البيع لو مفيش متوسط تكلفة من التوريد")
+    supplier = models.ForeignKey("Supplier", on_delete=models.SET_NULL, null=True, blank=True, related_name="models",
+                                 verbose_name="المورد",
+                                 help_text="المورد/المصنع اللي بيجيب الصنف ده. بيتملي لوحده من أول فاتورة توريد أو شيت المصنع")
     # الموقع (spiritegy.org)
     show_online = models.BooleanField("يظهر في الموقع", default=False, db_index=True)
     featured = models.BooleanField("مميز في الصفحة الرئيسية", default=False)
@@ -330,6 +333,8 @@ class PurchaseInvoice(models.Model):
         if self.warehouse_id and not self.warehouse.is_main:
             for item in self.items.all():
                 StockLevel.add(self.warehouse, item.variant_id, item.quantity)
+        ClothingModel.objects.filter(variants__purchaseitem__invoice=self, supplier__isnull=True).update(
+            supplier=self.supplier_id)                         # الصنف بيتربط بمورده
         self.is_confirmed = True
         self.save()
 

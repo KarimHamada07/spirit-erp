@@ -27,9 +27,12 @@
 
 {% if perms.trade.import_data %}
 <div class="alert alert-light border d-flex flex-wrap align-items-center justify-content-between" style="gap:10px">
-  <span><b>حساب مورد/مصنع قديم بالتفصيل؟</b> (فواتير ودفعات من قبل السيستم، من غير ما يلمس المخزن والخزن)</span>
-  <a href="{% url 'supplier_history' %}" class="btn btn-sm btn-dark" data-tip="ارفع شيت حساب المورد القديم بالتاريخ والأصناف والدفعات">
+  <span><b>كشوف حسابات قديمة بالتفصيل؟</b> (فواتير بتاريخها من قبل السيستم، والبضاعة بتتحسب في المخزن)</span>
+  <span class="d-flex flex-wrap" style="gap:6px">
+  <a href="{% url 'supplier_history' %}" class="btn btn-sm btn-dark" data-tip="ارفع شيت حساب المورد/المصنع القديم: البضاعة بتدخل المخزن">
     <i class="fas fa-file-import"></i> استيراد حساب مورد قديم</a>
+  <a href="{% url 'customer_history' %}" class="btn btn-sm btn-dark" data-tip="ارفع كشف حساب العميل القديم: فواتير بيع آجل والبضاعة بتخرج من المخزن">
+    <i class="fas fa-file-import"></i> استيراد حساب عميل قديم</a></span>
 </div>
 {% endif %}
 <div class="row">

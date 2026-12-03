@@ -123,63 +123,94 @@ def data_confirm(request, token):
     return redirect("data_center")
 
 
-# ---------------------------------------------------------------- حساب مورد قديم (تاريخ بالتفصيل)
+# ---------------------------------------------------------------- حساب مورد/عميل قديم (تاريخ بالتفصيل)
 @staff_member_required
 def supplier_history(request):
-    """رفع شيت حساب مورد/مصنع قديم ← معاينة ← تأكيد (من غير ما يلمس المخزن ولا الخزن)"""
-    from django.contrib import messages
+    return _history_page(request, "supplier")
+
+
+@staff_member_required
+def customer_history(request):
+    return _history_page(request, "customer")
+
+
+def _history_page(request, kind):
+    """رفع شيت حساب قديم ← معاينة ← تأكيد. المورد: البضاعة بتدخل المخزن بسعر الشراء كتكلفة.
+    العميل: فواتير بيع آجل والبضاعة بتخرج من المخزن. الدفعات في الاتنين بتنزل من شيت حركة الخزنة."""
     from django.core.exceptions import ValidationError
-    from django.shortcuts import redirect
 
     from . import history_import as hi
-    from .models import Supplier
+    from .models import Customer, Supplier
     from .notify import log_event
     if not request.user.has_perm("trade.import_data"):
         raise PermissionDenied
-    key = "supplier_history"
+    sup = kind == "supplier"
+    page = "supplier_history" if sup else "customer_history"
+    Party = Supplier if sup else Customer
+    label = "المورد" if sup else "العميل"
+    key = page
     data, name = request.session.get(key), request.session.get(key + "_name", "")
     if request.method == "POST":
         step = request.POST.get("step")
         if step == "upload":
             f = request.FILES.get("file")
-            name = " ".join(request.POST.get("supplier", "").split())
+            name = " ".join(request.POST.get("party", "").split())
             if not f or not name:
-                messages.error(request, "اكتب اسم المورد واختار الملف")
-                return redirect("supplier_history")
+                messages.error(request, f"اكتب اسم {label} واختار الملف")
+                return redirect(page)
             try:
                 data = hi.parse(f)
             except ValidationError as e:
                 messages.error(request, " ".join(e.messages))
-                return redirect("supplier_history")
+                return redirect(page)
             request.session[key], request.session[key + "_name"] = data, name
-            return redirect("supplier_history")
+            return redirect(page)
         if step == "cancel":
             request.session.pop(key, None)
-            return redirect("supplier_history")
+            return redirect(page)
         if step == "undo":
-            sup = get_object_or_404(Supplier, pk=request.POST.get("supplier_id"))
-            n_inv, pieces, n_pay = hi.remove_history(sup)
-            log_event(f"🗑 اتمسح الحساب القديم للمورد {sup.name}: {n_inv} فاتورة"
-                      + (f" ({pieces} قطعة طلعت من المخزن)" if pieces else "")
+            party = get_object_or_404(Party, pk=request.POST.get("party_id"))
+            if sup:
+                n_inv, pieces, n_pay = hi.remove_history(party)
+                moved = f" ({pieces} قطعة طلعت من المخزن)" if pieces else ""
+            else:
+                n_inv, pieces = hi.remove_customer_history(party)
+                n_pay, moved = 0, f" ({pieces} قطعة رجعت المخزن)" if pieces else ""
+            log_event(f"🗑 اتمسح الحساب القديم لـ{label} {party.name}: {n_inv} فاتورة{moved}"
                       + (f" و{n_pay} دفعة قديمة" if n_pay else ""), user=request.user)
-            messages.success(request, f"اتمسح التاريخ القديم لـ {sup.name}. تقدر ترفعه تاني")
-            return redirect("supplier_history")
+            messages.success(request, f"اتمسح الحساب القديم لـ {party.name}. تقدر ترفعه تاني")
+            return redirect(page)
         if step == "confirm" and data:
+            t = data["totals"]
             try:
-                sup, n_inv, codes = hi.apply(data, name, request.user)
+                if sup:
+                    party, n_inv, codes = hi.apply(data, name, request.user)
+                    negative = []
+                else:
+                    party, n_inv, codes, negative = hi.apply_customer(data, name, request.user)
             except ValidationError as e:
                 messages.error(request, " ".join(e.messages))
-                return redirect("supplier_history")
+                return redirect(page)
             request.session.pop(key, None)
-            t = data["totals"]
-            log_event(f"📥 اتسجّلت بضاعة المورد {sup.name} القديمة: {n_inv} فاتورة توريد ({t['pieces']} قطعة بـ "
-                      f"{float(t['goods']):,.2f}) ودخلت المخزن بسعر الشراء كتكلفة"
-                      + (f"\nأصناف اتكوّدت: {'، '.join(codes)}" if codes else ""), user=request.user)
-            messages.success(request, f"تمام: اتسجّل حساب {sup.name} بالتفصيل. رصيده دلوقتي {sup.balance:,.2f}")
-            return redirect(reverse("supplier_statement_page") + f"?supplier={sup.pk}")
-    ctx = {**admin.site.each_context(request), "title": "استيراد حساب مورد قديم", "data": data, "name": name,
-           "suppliers": Supplier.objects.order_by("name").values_list("name", flat=True), "lump": hi.LUMP_SIZE,
-           "headers": hi.HEADERS, "history": hi.history_suppliers()}
+            what = ("فاتورة توريد", "ودخلت المخزن بسعر الشراء كتكلفة") if sup else ("فاتورة بيع آجل", "وخرجت من المخزن")
+            log_event(f"📥 اتسجّل الحساب القديم لـ{label} {party.name}: {n_inv} {what[0]} ({t['pieces']} قطعة بـ "
+                      f"{float(t['goods']):,.2f}) {what[1]}"
+                      + (f"\nأصناف اتكوّدت: {'، '.join(codes)}" if codes else "")
+                      + (f"\n⚠️ رصيدها بقى بالسالب (محتاج جرد): {'، '.join(negative)}" if negative else ""),
+                      user=request.user)
+            if sup:
+                messages.success(request, f"تمام: اتسجّل حساب {party.name} بالتفصيل. رصيده دلوقتي {party.balance:,.2f}")
+                return redirect(reverse("supplier_statement_page") + f"?supplier={party.pk}")
+            bal = Customer.objects.with_balance().get(pk=party.pk).balance
+            messages.success(request, f"تمام: اتسجّل حساب {party.name} بالتفصيل. مديونيته دلوقتي {bal:,.2f}")
+            if negative:
+                messages.warning(request, "الأصناف دي رصيدها في المخزن بقى بالسالب (اتباع أكتر من اللي اتسجل وارد)، "
+                                          "هتتظبط بالجرد: " + "، ".join(negative))
+            return redirect("customer_detail", party.pk)
+    ctx = {**admin.site.each_context(request), "data": data, "name": name, "kind": kind, "label": label,
+           "title": "استيراد حساب مورد قديم" if sup else "استيراد حساب عميل قديم",
+           "parties": Party.objects.order_by("name").values_list("name", flat=True), "lump": hi.LUMP_SIZE,
+           "headers": hi.HEADERS, "history": hi.history_suppliers() if sup else hi.history_customers()}
     if data:
-        ctx.update(existing=hi.find_supplier(name), new_codes=hi.new_codes(data))
+        ctx.update(existing=(hi.find_supplier if sup else hi.find_customer)(name), new_codes=hi.new_codes(data))
     return render(request, "trade/supplier_history.html", ctx)

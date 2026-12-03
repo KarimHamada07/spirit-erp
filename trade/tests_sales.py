@@ -775,3 +775,29 @@ class BlindPurchaseReceiptTests(SalesBase):
         self.assertNotIn("H-1", wm.get(url).content.decode())
         admin_page = self.boss.get(reverse("admin:trade_purchaseinvoice_changelist")).content.decode()
         self.assertIn("✓ مطابق", admin_page)
+
+
+class ModelSupplierLinkTests(SalesBase):
+    """الصنف مربوط بمورده: من أول فاتورة توريد، أو من تكويد الصنف"""
+
+    def test_purchase_confirm_and_coding_link_supplier(self):
+        from trade.models import PurchaseInvoice, PurchaseItem, Supplier
+        a, b = Supplier.objects.create(name="مصنع أ"), Supplier.objects.create(name="مصنع ب")
+        self.v.sale_price = D("500")
+        self.v.save()
+        inv = PurchaseInvoice.objects.create(supplier=a, date=timezone.localdate())
+        PurchaseItem.objects.create(invoice=inv, variant=self.v, quantity=5, unit_cost=D("200"))
+        inv.confirm()
+        self.assertEqual(ClothingModel.objects.get(pk=self.v.model_id).supplier, a)
+        inv2 = PurchaseInvoice.objects.create(supplier=b, date=timezone.localdate())
+        PurchaseItem.objects.create(invoice=inv2, variant=self.v, quantity=5, unit_cost=D("200"))
+        inv2.confirm()
+        self.assertEqual(ClothingModel.objects.get(pk=self.v.model_id).supplier, a)   # الأول بيفضل
+        m = self.v.model
+        r = self.boss.post(reverse("code_item_edit", args=[m.pk]), {
+            "code": m.code, "name": m.name, "category": "sweatshirt", "sizes": "L", "colors": "أسود",
+            "series": "L, L, L", "supplier": b.pk})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(ClothingModel.objects.get(pk=m.pk).supplier, b)                # بيتغير من التكويد
+        self.assertIn(f'<option value="{b.pk}" selected>مصنع ب</option>',
+                      self.boss.get(reverse("code_item_edit", args=[m.pk])).content.decode())

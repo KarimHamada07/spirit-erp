@@ -46,10 +46,10 @@ class SupplierHistoryImportTests(TestCase):
 
     def test_import_goods_into_stock(self):
         cash_before = CashEntry.objects.count()
-        r = self.c.post(self.url, {"step": "upload", "supplier": "مصنع النور", "file": sheet(ROWS)})
+        r = self.c.post(self.url, {"step": "upload", "party": "مصنع النور", "file": sheet(ROWS)})
         self.assertEqual(r.status_code, 302)
         page = self.c.get(self.url).content.decode()
-        for t in ("هيتكوّد مورد جديد", "A1008", "345", "مش هتتسجل من هنا"):    # 92+92+120+41 = 345 قطعة
+        for t in ("هيتكوّد المورد جديد", "A1008", "345", "مش هتتسجل من هنا"):    # 92+92+120+41 = 345 قطعة
             self.assertIn(t, page)
         self.assertEqual(self.c.post(self.url, {"step": "confirm"}).status_code, 302)
         sup = Supplier.objects.get(name="مصنع النور")
@@ -66,17 +66,18 @@ class SupplierHistoryImportTests(TestCase):
         m = ClothingModel.objects.get(code="A1008")
         self.assertEqual((m.name, m.category, m.unit_cost), ("تريكو موهير بولو", "knitwear", D("450")))
         self.assertEqual(ClothingModel.objects.get(code="F2004").unit_cost, D("410"))
+        self.assertTrue(all(m.supplier_id == sup.pk for m in ClothingModel.objects.filter(code__in=["A1008", "F2004"])))
         self.assertEqual(supplier_statement(sup)["totals"]["balance"], goods)
         # مايتسجلش مرتين
-        self.c.post(self.url, {"step": "upload", "supplier": "مصنع  النور", "file": sheet(ROWS)})
+        self.c.post(self.url, {"step": "upload", "party": "مصنع  النور", "file": sheet(ROWS)})
         self.c.post(self.url, {"step": "confirm"})
         self.assertEqual(PurchaseInvoice.objects.filter(supplier=sup).count(), 2)
         # امسح وارفع تاني: الكمية بتطلع من المخزن
         self.assertIn("امسح وارفع تاني", self.c.get(self.url).content.decode())
-        self.c.post(self.url, {"step": "undo", "supplier_id": sup.pk})
+        self.c.post(self.url, {"step": "undo", "party_id": sup.pk})
         self.assertFalse(PurchaseInvoice.objects.filter(supplier=sup).exists())
         self.assertEqual(Variant.objects.get(pk=a.pk).quantity, 0)
-        self.c.post(self.url, {"step": "upload", "supplier": "مصنع النور", "file": sheet(ROWS)})
+        self.c.post(self.url, {"step": "upload", "party": "مصنع النور", "file": sheet(ROWS)})
         self.c.post(self.url, {"step": "confirm"})
         self.assertEqual(Variant.objects.get(pk=a.pk).quantity, 184)
 
@@ -91,7 +92,7 @@ class SupplierHistoryImportTests(TestCase):
         PurchaseInvoice.objects.filter(pk=inv.pk).update(is_confirmed=True)
         box = CashBox.objects.create(name=ARCHIVE_BOX, method="cash", is_active=False)
         SupplierPayment.objects.create(supplier=sup, box=box, amount=D("500"), notes="خيط")
-        self.c.post(self.url, {"step": "undo", "supplier_id": sup.pk})
+        self.c.post(self.url, {"step": "undo", "party_id": sup.pk})
         self.assertFalse(PurchaseInvoice.objects.filter(supplier=sup).exists())
         self.assertFalse(SupplierPayment.objects.filter(supplier=sup).exists())
         self.assertEqual(Variant.objects.get(pk=self.v.pk).quantity, 0)
@@ -99,9 +100,51 @@ class SupplierHistoryImportTests(TestCase):
 
     def test_errors_and_permission(self):
         bad = ROWS + [[datetime(2026, 11, 27), "F2004", "تريكو LV", 10, 410, 9999, None, None]]
-        self.c.post(self.url, {"step": "upload", "supplier": "مصنع", "file": sheet(bad)})
+        self.c.post(self.url, {"step": "upload", "party": "مصنع", "file": sheet(bad)})
         page = self.c.get(self.url).content.decode()
         self.assertIn("مش بيساوي الإجمالي", page)
         self.assertNotIn("تأكيد وتسجيل", page)
         _w, wm = login("wm", ROLE_WAREHOUSE_MANAGER)
         self.assertEqual(wm.get(self.url).status_code, 403)
+
+
+class CustomerHistoryImportTests(TestCase):
+    def setUp(self):
+        self.u, self.c = login("boss", ROLE_ACCOUNTS_MANAGER)
+        # المصنع الأول: البضاعة دخلت المخزن بتكلفتها
+        self.c.post(reverse("supplier_history"), {"step": "upload", "party": "المصنع", "file": sheet(ROWS)})
+        self.c.post(reverse("supplier_history"), {"step": "confirm"})
+        self.url = reverse("customer_history")
+
+    def test_customer_history_sales_out_of_stock(self):
+        from trade.models import Customer, Payment, SaleInvoice
+        rows = [
+            [datetime(2026, 10, 1), "A1008", "تريكو موهير بولو", 100, 600, 60000, None, None],
+            [datetime(2026, 10, 1), None, "دفعة", None, None, None, 20000, "نقدى"],
+            [datetime(2026, 10, 5), "N4001", "تريكو غرز", 10, 500, 5000, None, None],      # صنف جديد مش من المصنع
+        ]
+        self.c.post(self.url, {"step": "upload", "party": "تاجر الجملة", "file": sheet(rows)})
+        page = self.c.get(self.url).content.decode()
+        self.assertIn("هيتكوّد العميل جديد", page)
+        r = self.c.post(self.url, {"step": "confirm"})
+        cust = Customer.objects.get(name="تاجر الجملة")
+        self.assertRedirects(r, reverse("customer_detail", args=[cust.pk]), fetch_redirect_response=False)
+        self.assertEqual(Customer.objects.with_balance().get(pk=cust.pk).balance, D("65000"))
+        self.assertFalse(Payment.objects.filter(customer=cust).exists())              # الدفعات من شيت الخزنة
+        invs = SaleInvoice.objects.filter(customer=cust).order_by("date")
+        self.assertEqual([(i.is_confirmed, i.payment_type, i.channel) for i in invs], [(True, "credit", "wholesale")] * 2)
+        a = Variant.objects.get(model__code="A1008", size=LUMP_SIZE)
+        self.assertEqual(a.quantity, 184 - 100)                                       # خرجت من المخزن
+        item = invs[0].items.get()
+        self.assertEqual((item.unit_price, item.unit_cost), (D("600"), D("450")))   # المكسب من التكلفة
+        self.assertEqual(Variant.objects.get(model__code="N4001").quantity, -10)      # بالسالب لحد الجرد
+        page = self.c.get(reverse("customer_detail", args=[cust.pk]))
+        self.assertEqual(page.status_code, 200)
+        from trade.statements import customer_statement
+        self.assertEqual(customer_statement(cust)["totals"]["balance"], D("65000"))
+        # امسح وارفع تاني: البضاعة بترجع المخزن
+        self.assertIn("امسح وارفع تاني", self.c.get(self.url).content.decode())
+        self.c.post(self.url, {"step": "undo", "party_id": cust.pk})
+        self.assertFalse(SaleInvoice.objects.filter(customer=cust).exists())
+        self.assertEqual(Variant.objects.get(pk=a.pk).quantity, 184)
+        self.assertEqual(Customer.objects.with_balance().get(pk=cust.pk).balance, 0)

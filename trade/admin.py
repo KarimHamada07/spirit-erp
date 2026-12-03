@@ -44,11 +44,11 @@ _purchase_labels.short_description = "طباعة باركود لكل القطع 
 
 @admin.register(ClothingModel)
 class ClothingModelAdmin(admin.ModelAdmin):
-    list_display = ("name", "code", "category", "low_stock_level", "is_active")
+    list_display = ("name", "code", "category", "supplier", "low_stock_level", "is_active")
     list_editable = ("category", "low_stock_level")
-    list_filter = ("category", "is_active")
+    list_filter = ("category", "supplier", "is_active")
     search_fields = ("name", "code")
-    fieldsets = (("بيانات الموديل", {"fields": ("name", "code", "category", "series_size", "notes", "description",
+    fieldsets = (("بيانات الموديل", {"fields": ("name", "code", "category", "supplier", "series_size", "notes", "description",
                                                 "low_stock_level", "is_active")}),)
     inlines = [VariantInline]
     actions = [_print_labels]

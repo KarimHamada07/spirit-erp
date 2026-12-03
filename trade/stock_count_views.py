@@ -135,12 +135,12 @@ def reorder_rows(days=30, cover=30):
                .select_related("invoice__supplier").order_by("invoice__date", "id")):
         last_buy[it.variant_id] = (it.invoice.supplier, it.unit_cost)
     groups = {}
-    for v in Variant.objects.filter(model__is_active=True).select_related("model"):
+    for v in Variant.objects.filter(model__is_active=True).select_related("model__supplier"):
         s = sold.get(v.pk, 0)
         need = math.ceil(s * cover / days) + v.model.low_stock_level - v.quantity
         if need <= 0 or (s == 0 and v.quantity > v.model.low_stock_level):
             continue
-        supplier, cost = last_buy.get(v.pk, (None, v.avg_cost))
+        supplier, cost = last_buy.get(v.pk, (v.model.supplier, v.avg_cost))
         key = supplier.pk if supplier else 0
         g = groups.setdefault(key, {"supplier": supplier, "rows": [], "total": Decimal("0")})
         g["rows"].append({"variant": v, "sold": s, "qty": v.quantity, "suggest": need, "cost": cost,
