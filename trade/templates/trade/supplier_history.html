@@ -20,8 +20,8 @@
   <p><code>{{ headers|join:" | " }}</code></p>
   <ul class="text-muted" style="font-size:14px">
     <li>سطر فيه <b>كود صنف</b> = بضاعة استلمناها (بتتسجل فاتورة توريد بتاريخها).</li>
-    <li>سطر من غير كود وفيه <b>الدفعات</b> = دفعة ليه، والملاحظات = نوعها (نقدي، تحويل، شيك، خيط...).</li>
-    <li>ده تاريخ قديم: <b>مابيدخلش المخزن ولا بيلمس أرصدة الخزن</b>، بيظهر في كشف حساب المورد ورصيده بس.</li>
+    <li>البضاعة <b>بتدخل المخزن</b> وسعر الشراء بيبقى <b>تكلفة الصنف</b>. الصنف اللي مش متكوّد بيتكوّد بالكود والاسم، والكمية على مقاس "{{ lump }}" (الجرد يوزّعها بعد كده).</li>
+    <li>سطور <b>الدفعات</b> مش بتتسجل من هنا: بتنزل من <b>شيت حركة الخزنة</b> عشان ماتتسجلش مرتين.</li>
   </ul>
   <div class="form-group">
     <label for="sh-sup">اسم المورد / المصنع</label>
@@ -32,6 +32,7 @@
   <div class="form-group"><input type="file" name="file" accept=".xlsx" required class="form-control"></div>
   <button class="btn btn-primary" data-tip="بيقرا الشيت ويوريك معاينة قبل ما يسجّل حاجة"><i class="fas fa-eye"></i> معاينة</button>
 </form>
+
 {% else %}
 <div class="card card-body mb-3">
   <h3 style="font-size:18px;font-weight:800" class="mb-2">المورد: {{ name }}
@@ -39,8 +40,8 @@
   <div class="sh-kpi">
     <div><small>بضاعة</small><b>{{ data.totals.pieces|intcomma }}</b> قطعة</div>
     <div><small>قيمتها</small><b>{{ data.totals.goods|floatformat:2|intcomma }}</b></div>
-    <div><small>الدفعات</small><b>{{ data.totals.paid|floatformat:2|intcomma }}</b> ({{ data.payments|length }})</div>
-    <div class="due"><small>الباقي ليه</small><b>{{ data.totals.balance|floatformat:2|intcomma }}</b></div>
+    <div class="due"><small>هيتضاف على حسابه</small><b>{{ data.totals.goods|floatformat:2|intcomma }}</b></div>
+    <div><small>دفعات في الشيت (مش هتتسجل من هنا)</small><b>{{ data.totals.paid|floatformat:2|intcomma }}</b> ({{ data.payments|length }})</div>
     <div><small>فواتير توريد</small><b>{{ data.totals.days }}</b> (يوم لكل فاتورة)</div>
   </div>
   {% if data.errors %}
@@ -51,7 +52,8 @@
     {% for c, n in new_codes %}{{ c }} ({{ n }}){% if not forloop.last %}، {% endif %}{% endfor %}.
     <br><small>الشيت مالوش مقاس ولا لون، فبنود الفواتير بتتسجل على مقاس "{{ lump }}". المقاسات والألوان الحقيقية تكوّدها من "تكويد صنف" عادي.</small></div>
   {% endif %}
-  <div class="text-muted mb-2" style="font-size:14px">✔ مش هيدخل المخزن ✔ مش هيلمس أرصدة الخزن ✔ هيظهر في كشف حساب المورد بالتواريخ</div>
+  <div class="text-muted mb-2" style="font-size:14px">✔ البضاعة هتدخل المخزن بسعر الشراء كتكلفة ✔ هتظهر في كشف حساب المورد بالتواريخ
+    ✔ الدفعات هتنزل من شيت حركة الخزنة (بعد كده الرصيد هيبقى {{ data.totals.balance|floatformat:2|intcomma }})</div>
   <div class="d-flex flex-wrap" style="gap:8px">
     {% if not data.errors %}
     <form method="post">{% csrf_token %}<input type="hidden" name="step" value="confirm">
@@ -68,11 +70,21 @@
       <thead><tr><th>التاريخ</th><th>الكود</th><th>الصنف</th><th>العدد</th><th>السعر</th></tr></thead>
       <tbody>{% for g in data.goods %}<tr><td>{{ g.date }}</td><td><b>{{ g.code }}</b></td><td>{{ g.name }}</td><td>{{ g.qty }}</td><td>{{ g.price }}</td></tr>{% endfor %}</tbody>
     </table></div></div></div>
-  <div class="col-lg-5"><div class="card"><div class="card-header"><h3 class="card-title">الدفعات ({{ data.payments|length }})</h3></div>
+  <div class="col-lg-5"><div class="card"><div class="card-header"><h3 class="card-title">الدفعات ({{ data.payments|length }}) — للمعلومة بس</h3></div>
     <div class="card-body p-0"><table class="table table-sm mb-0 sh-tbl">
       <thead><tr><th>التاريخ</th><th>المبلغ</th><th>النوع</th></tr></thead>
       <tbody>{% for p in data.payments %}<tr><td>{{ p.date }}</td><td>{{ p.amount|floatformat:2|intcomma }}</td><td>{{ p.note|default:"—" }}</td></tr>{% endfor %}</tbody>
     </table></div></div></div>
 </div>
+{% endif %}
+{% if history %}
+<div class="card mt-3" ><div class="card-header"><h3 class="card-title">موردين اتسجّل حسابهم القديم</h3></div>
+  <div class="card-body p-0"><table class="table table-sm mb-0">
+    {% for sup in history %}<tr><td><b>{{ sup.name }}</b> <small class="text-muted">({{ sup.n }} فاتورة قديمة)</small></td>
+      <td class="text-left"><form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="step" value="undo">
+        <input type="hidden" name="supplier_id" value="{{ sup.pk }}">
+        <button class="btn btn-sm btn-outline-danger" onclick="return confirm('مسح التاريخ القديم لـ {{ sup.name|escapejs }}؟ الفواتير القديمة والدفعات القديمة هتتمسح، ولو البضاعة كانت دخلت المخزن هتطلع منه.')"
+                data-tip="بيمسح اللي اتسجل من الشيت عشان ترفعه تاني"><i class="fas fa-trash"></i> امسح وارفع تاني</button></form></td></tr>{% endfor %}
+  </table></div></div>
 {% endif %}
 {% endblock %}

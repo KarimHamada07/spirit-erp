@@ -2,15 +2,15 @@
 
 شكل الشيت (أول صف عناوين): التاريخ | كود الصنف | اسم الصنف | عدد | السعر | الاجمالي | الدفعات | ملاحظات
 - سطر فيه كود صنف = بضاعة استلمناها من المورد.
-- سطر من غير كود وفيه "الدفعات" = دفعة اتدفعتله (الملاحظات = نوعها: نقدي/تحويل/شيك/خيط...).
+- سطر من غير كود وفيه "الدفعات" = دفعة. **الدفعات مش بتتسجل من هنا** (بتنزل من شيت حركة الخزنة عشان
+  ماتتسجلش مرتين)، بس بتظهر في المعاينة للمعلومة.
 
-اللي بيحصل (التاريخ القديم مالوش دعوة بالمخزن ولا بالخزن):
+اللي بيحصل:
 - المورد بيتكوّد لو مش متكوّد (بالاسم).
-- الصنف اللي مش متكوّد بيتكوّد بالكود والاسم (تصنيف تريكو لو الاسم فيه تريكو)، وبند الفاتورة بيتسجل على مقاس "مجمّع"
-  لأن الشيت مالوش مقاس ولا لون.
-- البضاعة: فاتورة توريد لكل يوم، متعلّمة مؤكدة من غير ما تدخل المخزن (المخزن بيتظبط بالجرد).
-- الدفعات: سداد مورد على خزنة "دفعات قبل السيستم" (مقفولة) من غير حركة خزنة، فأرصدة الخزن مابتتأثرش.
-كله بيظهر في كشف حساب المورد ورصيده.
+- الصنف اللي مش متكوّد بيتكوّد بالكود والاسم (تصنيف تريكو لو الاسم فيه تريكو)، وتكلفته = سعر الشراء.
+- البضاعة: فاتورة توريد لكل يوم بتاريخها، والكمية **بتدخل المخزن** بسعر الشراء كتكلفة (متوسط مرجّح)، على مقاس
+  "مجمّع" لأن الشيت مالوش مقاس ولا لون (الجرد بعد كده بيوزّعها على المقاسات والألوان).
+- `remove_history(supplier)` بيمسح اللي اتسجل (ولو كان دخل المخزن بيطلّعه) عشان يترفع تاني.
 """
 from collections import OrderedDict
 from datetime import date, datetime
@@ -20,6 +20,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 HISTORY_TAG = "تاريخ قديم قبل السيستم"
+IN_STOCK_TAG = "دخل المخزن"
 ARCHIVE_BOX = "دفعات قبل السيستم"
 LUMP_SIZE = "مجمّع"
 HEADERS = ["التاريخ", "كود الصنف", "اسم الصنف", "عدد", "السعر", "الاجمالي", "الدفعات", "ملاحظات"]
@@ -122,19 +123,20 @@ def new_codes(data):
 
 @transaction.atomic
 def apply(data, supplier_name, user=None):
-    """بيسجّل التاريخ كله. بيرجّع (المورد، عدد الفواتير، عدد الدفعات، الأصناف الجديدة)"""
-    from .models import CashBox, ClothingModel, PurchaseInvoice, PurchaseItem, Supplier, SupplierPayment, Variant
+    """بيسجّل البضاعة (فواتير توريد بتاريخها + المخزن + التكلفة). بيرجّع (المورد، عدد الفواتير، الأصناف الجديدة)"""
+    from .models import ClothingModel, PurchaseInvoice, PurchaseItem, Supplier, Variant
     from .notify import muted
     if data.get("errors"):
         raise ValidationError("الشيت فيه أخطاء، صلّحها الأول")
+    if not data.get("goods"):
+        raise ValidationError("الشيت مافيهوش بضاعة")
     name = " ".join((supplier_name or "").split())
     if not name:
         raise ValidationError("اكتب اسم المورد/المصنع")
     supplier = find_supplier(name) or Supplier.objects.create(name=name[:100])
     if PurchaseInvoice.objects.filter(supplier=supplier, notes__startswith=HISTORY_TAG).exists():
-        raise ValidationError(f"التاريخ القديم للمورد {supplier.name} اتسجّل قبل كده. لو عايز تعيده امسح القديم الأول")
-    box, _ = CashBox.objects.get_or_create(name=ARCHIVE_BOX, defaults={"method": "cash", "is_active": False,
-                                                                       "holder": "قبل السيستم"})
+        raise ValidationError(f"التاريخ القديم للمورد {supplier.name} اتسجّل قبل كده. امسحه الأول من نفس الصفحة "
+                              "وبعدين ارفعه تاني")
     created_codes = []
     with muted():
         models = {}
@@ -142,7 +144,7 @@ def apply(data, supplier_name, user=None):
             cat = "knitwear" if "تريكو" in item_name else ""
             models[code] = ClothingModel.objects.create(code=code, name=(item_name or code)[:100], category=cat)
             created_codes.append(code)
-        variants = {}
+        variants, last_cost = {}, {}
 
         def variant_for(code):
             if code not in variants:
@@ -155,14 +157,49 @@ def apply(data, supplier_name, user=None):
             by_day.setdefault(g["date"], []).append(g)
         for day, lines in by_day.items():
             inv = PurchaseInvoice.objects.create(supplier=supplier, date=date.fromisoformat(day),
-                                                 notes=f"{HISTORY_TAG} (من شيت المصنع) — ما دخلش المخزن")
+                                                 notes=f"{HISTORY_TAG} (من شيت المصنع) — {IN_STOCK_TAG}")
             for g in lines:
-                PurchaseItem.objects.create(invoice=inv, variant=variant_for(g["code"].upper()), quantity=g["qty"],
-                                            unit_cost=Decimal(g["price"]))
-            # مؤكدة في الحساب بس: من غير confirm() عشان المخزن مايتغيرش
+                code, cost = g["code"].upper(), Decimal(g["price"])
+                v = Variant.objects.select_for_update().get(pk=variant_for(code).pk)
+                PurchaseItem.objects.create(invoice=inv, variant=v, quantity=g["qty"], unit_cost=cost)
+                v.add_stock(g["qty"], cost)                    # المخزن + متوسط التكلفة
+                v.save(update_fields=["quantity", "avg_cost"])
+                last_cost[v.model_id] = cost
+            # مؤكدة من غير confirm() (اللي بيطلب سعر بيع لكل صنف): المخزن اتحدث فوق
             PurchaseInvoice.objects.filter(pk=inv.pk).update(is_confirmed=True, receipt_status="ok")
-        for p in data["payments"]:
-            SupplierPayment.objects.create(supplier=supplier, box=box, amount=Decimal(p["amount"]),
-                                           date=date.fromisoformat(p["date"]),
-                                           notes=(p["note"] or "دفعة")[:150])
-    return supplier, len(by_day), len(data["payments"]), created_codes
+        for model_id, cost in last_cost.items():               # تكلفة الصنف = آخر سعر شراء
+            ClothingModel.objects.filter(pk=model_id).update(unit_cost=cost)
+    return supplier, len(by_day), created_codes
+
+
+def history_suppliers():
+    """الموردين اللي ليهم تاريخ قديم متسجل: [(المورد، عدد الفواتير)]"""
+    from django.db.models import Count
+
+    from .models import Supplier
+    return list(Supplier.objects.filter(purchaseinvoice__notes__startswith=HISTORY_TAG)
+                .annotate(n=Count("purchaseinvoice")).order_by("name"))
+
+
+@transaction.atomic
+def remove_history(supplier):
+    """بيمسح التاريخ القديم للمورد: الفواتير (ولو دخلت المخزن بيطلّعها) والدفعات القديمة. بيرجّع (فواتير، قطع، دفعات)"""
+    from .models import CashBox, PurchaseInvoice, SupplierPayment, Variant
+    from .notify import muted
+    invoices = list(PurchaseInvoice.objects.filter(supplier=supplier, notes__startswith=HISTORY_TAG)
+                    .prefetch_related("items"))
+    pieces = 0
+    with muted():
+        for inv in invoices:
+            if IN_STOCK_TAG in inv.notes:
+                for it in inv.items.all():
+                    v = Variant.objects.select_for_update().get(pk=it.variant_id)
+                    v.quantity -= it.quantity
+                    v.save(update_fields=["quantity"])
+                    pieces += it.quantity
+            inv.delete()
+        box = CashBox.objects.filter(name=ARCHIVE_BOX).first()
+        n_pay = 0
+        if box:
+            n_pay, _ = SupplierPayment.objects.filter(supplier=supplier, box=box).delete()
+    return len(invoices), pieces, n_pay
