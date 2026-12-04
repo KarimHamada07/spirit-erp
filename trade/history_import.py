@@ -30,6 +30,13 @@ def _norm(s):
     return " ".join(str(s or "").replace("ـ", "").split()).replace("إ", "ا").replace("أ", "ا").replace("ى", "ي")
 
 
+def same_name(a, b):
+    """اسمين لنفس الشخص؟ (من غير مسافات وعلامات، وواحد جوه التاني)"""
+    import re
+    x, y = (re.sub(r"[\W_]+", "", _norm(s)) for s in (a, b))
+    return bool(x and y) and (x in y or y in x)
+
+
 def _dec(v, label, row):
     if v in (None, ""):
         return None
@@ -122,19 +129,44 @@ def new_codes(data):
 
 
 @transaction.atomic
-def apply(data, supplier_name, user=None):
+def _supplier_payments(supplier, payments):
+    """دفعات الشيت على حساب المورد بتاريخها ونوعها، على خزنة "دفعات قبل السيستم" المقفولة من غير حركة خزنة"""
+    from .models import CashBox, SupplierPayment
+    box, _ = CashBox.objects.get_or_create(name=ARCHIVE_BOX, defaults={"method": "cash", "is_active": False,
+                                                                       "holder": "قبل السيستم"})
+    for p in payments:
+        SupplierPayment.objects.create(supplier=supplier, box=box, amount=Decimal(p["amount"]),
+                                       date=date.fromisoformat(p["date"]), notes=(p["note"] or "دفعة")[:150])
+    return len(payments)
+
+
+def _customer_payments(customer, payments):
+    """دفعات الشيت على حساب العميل بتاريخها، من غير خزنة (فلوس اتقبضت قبل السيستم)"""
+    from .models import Payment
+    methods = {"نقدي": "cash", "كاش": "cash", "تحويل": "transfer", "محفظه": "wallet", "انستاباي": "instapay"}
+    for p in payments:
+        note = p["note"] or "دفعة"
+        method = next((m for k, m in methods.items() if k in _norm(note)), "other")
+        Payment.objects.create(customer=customer, box=None, amount=Decimal(p["amount"]), method=method,
+                               date=date.fromisoformat(p["date"]), notes=f"{note[:120]} — {HISTORY_TAG}")
+    return len(payments)
+
+
+def apply(data, supplier_name, user=None, with_payments=False):
     """بيسجّل البضاعة (فواتير توريد بتاريخها + المخزن + التكلفة). بيرجّع (المورد، عدد الفواتير، الأصناف الجديدة)"""
     from .models import ClothingModel, PurchaseInvoice, PurchaseItem, Supplier, Variant
     from .notify import muted
     if data.get("errors"):
         raise ValidationError("الشيت فيه أخطاء، صلّحها الأول")
-    if not data.get("goods"):
+    if not data.get("goods") and not (with_payments and data.get("payments")):
         raise ValidationError("الشيت مافيهوش بضاعة")
     name = " ".join((supplier_name or "").split())
     if not name:
         raise ValidationError("اكتب اسم المورد/المصنع")
     supplier = find_supplier(name) or Supplier.objects.create(name=name[:100])
-    if PurchaseInvoice.objects.filter(supplier=supplier, notes__startswith=HISTORY_TAG).exists():
+    from .models import SupplierPayment
+    if (PurchaseInvoice.objects.filter(supplier=supplier, notes__startswith=HISTORY_TAG).exists()
+            or SupplierPayment.objects.filter(supplier=supplier, box__name=ARCHIVE_BOX).exists()):
         raise ValidationError(f"التاريخ القديم للمورد {supplier.name} اتسجّل قبل كده. امسحه الأول من نفس الصفحة "
                               "وبعدين ارفعه تاني")
     created_codes = []
@@ -170,16 +202,19 @@ def apply(data, supplier_name, user=None):
         for model_id, cost in last_cost.items():               # تكلفة الصنف = آخر سعر شراء، والصنف بيتربط بمورده
             ClothingModel.objects.filter(pk=model_id).update(unit_cost=cost)
             ClothingModel.objects.filter(pk=model_id, supplier__isnull=True).update(supplier=supplier)
+        if with_payments:
+            _supplier_payments(supplier, data["payments"])
     return supplier, len(by_day), created_codes
 
 
 def history_suppliers():
     """الموردين اللي ليهم تاريخ قديم متسجل: [(المورد، عدد الفواتير)]"""
-    from django.db.models import Count
+    from django.db.models import Count, Q
 
     from .models import Supplier
-    return list(Supplier.objects.filter(purchaseinvoice__notes__startswith=HISTORY_TAG)
-                .annotate(n=Count("purchaseinvoice")).order_by("name"))
+    return list(Supplier.objects.filter(Q(purchaseinvoice__notes__startswith=HISTORY_TAG)
+                                        | Q(supplier_payments__box__name=ARCHIVE_BOX))
+                .annotate(n=Count("purchaseinvoice", distinct=True)).order_by("name").distinct())
 
 
 @transaction.atomic
@@ -214,20 +249,22 @@ def find_customer(name):
 
 
 @transaction.atomic
-def apply_customer(data, customer_name, user=None):
+def apply_customer(data, customer_name, user=None, with_payments=False):
     """فواتير بيع آجل لكل يوم بتاريخها (البضاعة بتتخصم من المخزن والمكسب من تكلفة الصنف).
     الدفعات مش بتتسجل من هنا (بتنزل من شيت الخزنة). بيرجّع (العميل، عدد الفواتير، الأصناف الجديدة، أصناف رصيدها طلع بالسالب)"""
     from .models import ClothingModel, Customer, SaleInvoice, SaleItem, Variant
     from .notify import muted
     if data.get("errors"):
         raise ValidationError("الشيت فيه أخطاء، صلّحها الأول")
-    if not data.get("goods"):
+    if not data.get("goods") and not (with_payments and data.get("payments")):
         raise ValidationError("الشيت مافيهوش بضاعة")
     name = " ".join((customer_name or "").split())
     if not name:
         raise ValidationError("اكتب اسم العميل")
     customer = find_customer(name) or Customer.objects.create(name=name[:150], customer_type="credit")
-    if SaleInvoice.objects.filter(customer=customer, notes__startswith=HISTORY_TAG).exists():
+    from .models import Payment
+    if (SaleInvoice.objects.filter(customer=customer, notes__startswith=HISTORY_TAG).exists()
+            or Payment.objects.filter(customer=customer, notes__endswith=HISTORY_TAG).exists()):
         raise ValidationError(f"الحساب القديم للعميل {customer.name} اتسجّل قبل كده. امسحه الأول من نفس الصفحة "
                               "وبعدين ارفعه تاني")
     created_codes, negative = [], set()
@@ -267,21 +304,24 @@ def apply_customer(data, customer_name, user=None):
             SaleInvoice.objects.filter(pk=inv.pk).update(
                 is_confirmed=True, account_amount=total,
                 payment_plan=[{"box": "account", "amount": str(total)}])
+        if with_payments:
+            _customer_payments(customer, data["payments"])
     return customer, len(by_day), created_codes, sorted(negative)
 
 
 def history_customers():
-    from django.db.models import Count
+    from django.db.models import Count, Q
 
     from .models import Customer
-    return list(Customer.objects.filter(saleinvoice__notes__startswith=HISTORY_TAG)
-                .annotate(n=Count("saleinvoice")).order_by("name"))
+    return list(Customer.objects.filter(Q(saleinvoice__notes__startswith=HISTORY_TAG)
+                                        | Q(payments__notes__endswith=HISTORY_TAG))
+                .annotate(n=Count("saleinvoice", distinct=True)).order_by("name").distinct())
 
 
 @transaction.atomic
 def remove_customer_history(customer):
-    """بيمسح الحساب القديم للعميل: الفواتير، والبضاعة بترجع المخزن. بيرجّع (فواتير، قطع)"""
-    from .models import SaleInvoice, Variant
+    """بيمسح الحساب القديم للعميل: الفواتير (والبضاعة بترجع المخزن) ودفعات الشيت. بيرجّع (فواتير، قطع)"""
+    from .models import Payment, SaleInvoice, Variant
     from .notify import muted
     invoices = list(SaleInvoice.objects.filter(customer=customer, notes__startswith=HISTORY_TAG)
                     .prefetch_related("items"))
@@ -294,4 +334,186 @@ def remove_customer_history(customer):
                 v.save(update_fields=["quantity"])
                 pieces += it.quantity
             inv.delete()
+        Payment.objects.filter(customer=customer, notes__endswith=HISTORY_TAG).delete()
     return len(invoices), pieces
+
+
+# ---------------------------------------------------------------- فواتير بيع ورقية (شيت لكل فاتورة)
+# الشكل: فوق "Client : اسم العميل" و"Invoice No. : رقم" و"Date : 3-11-2026"، وبعدين صف عناوين
+# CODE | Discription | color | Qty | Price | Total (الكود والوصف ممكن يبقوا خلية مدموجة لكذا لون)،
+# وتحت: "إجمالي الفاتورة"، "الخصم" (نسبة زي 0.1 أو مبلغ)، و"اجل"/"نقدي".
+INVOICE_TAG = "فاتورة ورقية رقم"
+
+
+def _after_colon(v):
+    s = str(v or "")
+    return s.split(":", 1)[1].strip() if ":" in s else ""
+
+
+def _clean_name(s):
+    s = " ".join(str(s or "").replace("\\", " ").split())
+    for p in ("أ ", "ا ", "الحاج ", "م "):            # "أ\ هيثم" = أستاذ هيثم
+        if s.startswith(p) and len(s) > len(p) + 2:
+            s = s[len(p):]
+    return s.strip()
+
+
+def _parse_sheet(ws, label):
+    rows = [list(r) for r in ws.iter_rows(values_only=True)]
+    cells = [(i, j, v) for i, r in enumerate(rows) for j, v in enumerate(r) if v not in (None, "")]
+    def find(*keys):
+        for i, j, v in cells:
+            t = _norm(v).lower()
+            if any(t.startswith(k) for k in keys):
+                return i, j, v
+        return None
+    client, no, dt = find("client"), find("invoice"), find("date")
+    head = next(((i, j) for i, j, v in cells if _norm(v).lower() == "code"), None)
+    if not head:
+        return None                                            # الشيت ده مش فاتورة
+    errors = []
+    name = _clean_name(_after_colon(client[2])) if client else ""
+    number = _after_colon(no[2]) if no else ""
+    try:
+        d = _date(_after_colon(dt[2]) if dt else "", f"{label}")
+    except ValidationError:
+        d, _ = None, errors.append(f"{label}: التاريخ مش مظبوط ({dt[2] if dt else 'مش موجود'})")
+    hi, hj = head
+    hdr = [_norm(x).lower() for x in rows[hi][hj:]]
+    col = {k: next((hj + n for n, h in enumerate(hdr) if h.startswith(k)), None)
+           for k in ("code", "disc", "color", "qty", "price")}
+    lines, code, desc = [], "", ""
+    for i in range(hi + 1, len(rows)):
+        r = rows[i] + [None] * 10
+        first = _norm(r[0] if r else "")
+        if first.startswith("اجمالي") or first.startswith("الخصم"):
+            break
+        has_code = r[col["code"]] not in (None, "")
+        if has_code:
+            code, desc = str(r[col["code"]]).strip(), str(r[col["disc"]] or "").strip() if col["disc"] is not None else ""
+        qty, price = r[col["qty"]], r[col["price"]]
+        if qty in (None, "") and price in (None, ""):
+            continue
+        color = r[col["color"]] if col["color"] is not None else None
+        if not has_code and price in (None, "") and color in (None, ""):
+            continue                                           # صف الإجمالي اللي تحت البنود
+        if not code:
+            errors.append(f"{label} سطر {i + 1}: مفيش كود صنف")
+            continue
+        try:
+            q = _dec(qty, "العدد", i + 1)
+            p = _dec(price, "السعر", i + 1)
+            if not q or q <= 0 or q != q.to_integral_value() or p is None or p < 0:
+                raise ValidationError(f"سطر {i + 1}: العدد أو السعر مش مظبوط")
+        except ValidationError as e:
+            errors.extend(f"{label} {m}" for m in e.messages)
+            continue
+        lines.append({"code": code, "name": desc, "color": str(r[col["color"]] or "").strip() if col["color"] is not None else "",
+                      "qty": int(q), "price": str(p)})
+    disc_pct, disc_amount, pay = None, None, "credit"
+    for i, r in enumerate(rows):
+        first = _norm(r[0] if r else "")
+        if first.startswith("الخصم"):
+            nums = [v for v in r[1:] if isinstance(v, (int, float))]
+            pct = next((v for v in nums if 0 < v < 1), None)
+            if pct is not None:
+                disc_pct = Decimal(str(pct * 100)).quantize(Decimal("0.01"))
+            elif nums:
+                disc_amount = Decimal(str(nums[0])).quantize(Decimal("0.01"))
+        elif first in ("نقدي", "نقدى", "كاش"):
+            pay = "cash"
+    gross = sum((Decimal(l["price"]) * l["qty"] for l in lines), Decimal(0))
+    discount = (gross * disc_pct / 100).quantize(Decimal("0.01")) if disc_pct else (disc_amount or Decimal(0))
+    if not lines:
+        errors.append(f"{label}: مفيش بنود")
+    return {"label": label, "customer": name, "number": number, "date": d.isoformat() if d else "",
+            "lines": lines, "pieces": sum(l["qty"] for l in lines), "gross": str(gross),
+            "discount": str(discount), "discount_pct": str(disc_pct or ""), "net": str(gross - discount),
+            "pay": pay, "errors": errors}
+
+
+def parse_invoices(files):
+    """كل شيت في كل ملف = فاتورة. بيرجّع {invoices: [...], errors: [...], totals}"""
+    from openpyxl import load_workbook
+    invoices, errors = [], []
+    for f in files:
+        fname = getattr(f, "name", "ملف")
+        try:
+            wb = load_workbook(f, data_only=True)
+        except Exception:
+            errors.append(f"{fname}: مش ملف Excel (xlsx) سليم")
+            continue
+        found = False
+        for ws in wb.worksheets:
+            inv = _parse_sheet(ws, f"{fname}" + (f" / {ws.title}" if len(wb.worksheets) > 1 else ""))
+            if inv:
+                found = True
+                errors.extend(inv["errors"])
+                invoices.append(inv)
+        if not found:
+            errors.append(f"{fname}: مفيش فيه فاتورة (لازم يبقى فيه صف عناوين أوله CODE)")
+    nums = [i["number"] for i in invoices if i["number"]]
+    dup = sorted({n for n in nums if nums.count(n) > 1})
+    if dup:
+        errors.append("نفس رقم الفاتورة متكرر في الملفات: " + "، ".join(f"#{n}" for n in dup))
+    return {"invoices": invoices, "errors": errors,
+            "totals": {"count": len(invoices), "pieces": sum(i["pieces"] for i in invoices),
+                       "net": str(sum((Decimal(i["net"]) for i in invoices), Decimal(0))),
+                       "customers": len({_norm(i["customer"]) for i in invoices})}}
+
+
+def invoice_codes(data):
+    from .models import ClothingModel
+    codes = OrderedDict()
+    for inv in data["invoices"]:
+        for l in inv["lines"]:
+            codes.setdefault(l["code"].upper(), l["name"])
+    have = {c.upper() for c in ClothingModel.objects.values_list("code", flat=True)}
+    return [(c, n) for c, n in codes.items() if c not in have]
+
+
+@transaction.atomic
+def apply_invoices(data, user=None, customer=None):
+    """بيسجّل الفواتير: فاتورة بيع جملة آجل على حساب العميل بخصمها، والبضاعة بتخرج من المخزن (على مقاس "مجمّع" باللون).
+    customer = العميل المتكوّد اللي الفواتير كلها بتتسجل عليه (من غير ما يبص على الاسم المكتوب في الفاتورة).
+    الفاتورة اللي اتسجلت قبل كده (نفس العميل ونفس الرقم) بتتخطى. بيرجّع (اتسجل، اتخطى، عملاء جداد، أصناف جديدة)"""
+    from .models import ClothingModel, Customer, SaleInvoice, SaleItem, Variant
+    from .notify import muted
+    if data.get("errors"):
+        raise ValidationError("الملفات فيها أخطاء، صلّحها الأول")
+    done, skipped, new_customers, created_codes = [], [], [], []
+    with muted():
+        models = {}
+        for code, item_name in invoice_codes(data):
+            cat = "knitwear" if "تريكو" in item_name else ""
+            models[code] = ClothingModel.objects.create(code=code, name=(item_name or code)[:100], category=cat)
+            created_codes.append(code)
+        chosen = customer
+        for inv_data in sorted(data["invoices"], key=lambda x: (x["date"], x["number"])):
+            customer = chosen or find_customer(inv_data["customer"])
+            if customer is None:
+                customer = Customer.objects.create(name=inv_data["customer"][:150], customer_type="credit")
+                new_customers.append(customer.name)
+            tag = f"{INVOICE_TAG} {inv_data['number']}".strip()
+            if inv_data["number"] and SaleInvoice.objects.filter(customer=customer, notes__contains=tag + " ").exists():
+                skipped.append(f"#{inv_data['number']} ({customer.name})")
+                continue
+            inv = SaleInvoice.objects.create(
+                customer=customer, seller=customer.seller, date=date.fromisoformat(inv_data["date"]),
+                payment_type="credit", channel="wholesale", created_by=user,
+                discount=Decimal(inv_data["discount"]),
+                discount_percent=Decimal(inv_data["discount_pct"]) if inv_data["discount_pct"] else None,
+                notes=f"{HISTORY_TAG} — {tag} — {IN_STOCK_TAG}"
+                      + (" — كانت نقدي (الفلوس من شيت الخزنة)" if inv_data["pay"] == "cash" else ""))
+            for l in inv_data["lines"]:
+                m = models.get(l["code"].upper()) or ClothingModel.objects.get(code__iexact=l["code"])
+                v = Variant.objects.select_for_update().get_or_create(model=m, size=LUMP_SIZE, color=l["color"][:30])[0]
+                SaleItem.objects.create(invoice=inv, variant=v, quantity=l["qty"], unit_price=Decimal(l["price"]),
+                                        unit_cost=v.cost_basis)
+                v.quantity -= l["qty"]
+                v.save(update_fields=["quantity"])
+            net = Decimal(inv_data["net"])
+            SaleInvoice.objects.filter(pk=inv.pk).update(
+                is_confirmed=True, account_amount=net, payment_plan=[{"box": "account", "amount": str(net)}])
+            done.append(inv.pk)
+    return done, skipped, new_customers, created_codes

@@ -148,3 +148,110 @@ class CustomerHistoryImportTests(TestCase):
         self.assertFalse(SaleInvoice.objects.filter(customer=cust).exists())
         self.assertEqual(Variant.objects.get(pk=a.pk).quantity, 184)
         self.assertEqual(Customer.objects.with_balance().get(pk=cust.pk).balance, 0)
+
+
+def invoice_file(client="أ\\ هيثم شرم الشيخ", number="1267", day="3-11-2026", disc=0.1, name="inv.xlsx"):
+    """فاتورة بنفس شكل فاتورة المحل: خلايا مدموجة للكود والوصف، وخصم بالنسبة تحت"""
+    wb = Workbook()
+    ws = wb.active
+    ws["D2"], ws["D3"], ws["D4"] = f"Client :   {client}", f"Invoice No. :  {number}", f"Date :  {day}"
+    for c, v in zip("ABCDEF", ["CODE", "Discription", "color", "Qty", "Price", "Total"]):
+        ws[f"{c}5"] = v
+    lines = [("F2003", "تريكو نجمه", "زيتي", 3, 575), (None, None, "ابيض", 3, 575),
+             ("K15", "تريكو جاكار", "اسود", 4, 780), (None, None, "بني", 4, 780)]
+    for i, (code, desc, color, q, p) in enumerate(lines, 6):
+        ws[f"A{i}"], ws[f"B{i}"], ws[f"C{i}"], ws[f"D{i}"], ws[f"E{i}"], ws[f"F{i}"] = code, desc, color, q, p, q * p
+    ws.merge_cells("A6:A7"); ws.merge_cells("B6:B7"); ws.merge_cells("A8:A9"); ws.merge_cells("B8:B9")
+    ws["D11"], ws["F11"] = 14, 9690
+    ws["A13"], ws["B13"] = "إجمالي الفاتورة      ", 9690
+    ws["A14"], ws["B14"], ws["C14"] = "الخصم", round(9690 * disc), disc
+    ws["A15"], ws["B15"] = "اجل", 8721
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    buf.name = name
+    return buf
+
+
+class InvoiceImportTests(TestCase):
+    def setUp(self):
+        self.u, self.c = login("boss", ROLE_ACCOUNTS_MANAGER)
+        self.url = reverse("invoice_import")
+        ClothingModel.objects.create(name="تريكو نجمه", code="F2003", unit_cost=D("300"))
+
+    def test_paper_invoices_for_chosen_customer(self):
+        from trade.models import Customer, SaleInvoice
+        cust = Customer.objects.create(name="هيثم - شرم الشيخ", customer_type="credit")
+        self.c.post(self.url, {"step": "upload", "files": [invoice_file()]})            # من غير عميل: مرفوض
+        self.assertIsNone(self.client.session.get("invoice_import"))
+        self.c.post(self.url, {"step": "upload", "customer": cust.pk,
+                               "files": [invoice_file(), invoice_file(client="محل النور", number="88", disc=0, name="b.xlsx")]})
+        page = self.c.get(self.url).content.decode()
+        for t in ("#1267", "#88", "K15", "الاسم في الفاتورة: محل النور", "8,721.00"):
+            self.assertIn(t, page)
+        r = self.c.post(self.url, {"step": "confirm"})
+        self.assertRedirects(r, reverse("customer_detail", args=[cust.pk]), fetch_redirect_response=False)
+        self.assertEqual(Customer.objects.count(), 1)                                   # مفيش عملاء اتعملوا
+        self.assertEqual(SaleInvoice.objects.filter(customer=cust).count(), 2)          # الاتنين على العميل المختار
+        self.assertEqual(Customer.objects.with_balance().get(pk=cust.pk).balance, D("8721") + D("9690"))
+        inv = SaleInvoice.objects.get(customer=cust, notes__contains="رقم 1267 ")
+        self.assertEqual((inv.is_confirmed, inv.payment_type, inv.date.isoformat(), inv.discount),
+                         (True, "credit", "2026-11-03", D("969")))
+        zeti = Variant.objects.get(model__code="F2003", size=LUMP_SIZE, color="زيتي")
+        self.assertEqual(zeti.quantity, -6)                                            # الفاتورتين: 3 + 3 باللون
+        self.assertEqual(inv.items.get(variant=zeti).unit_cost, D("300"))              # المكسب من تكلفة الصنف
+        self.assertTrue(ClothingModel.objects.filter(code="K15", category="knitwear").exists())
+        # نفس الفاتورة تاني: مابتتكررش، ورقم جديد بيتسجل
+        self.c.post(self.url, {"step": "upload", "customer": cust.pk, "files": [invoice_file(), invoice_file(number="1268", name="c.xlsx")]})
+        self.c.post(self.url, {"step": "confirm"})
+        self.assertEqual(SaleInvoice.objects.filter(customer=cust).count(), 3)
+
+    def test_bad_file(self):
+        bad = io.BytesIO(b"not excel")
+        bad.name = "x.xlsx"
+        from trade.models import Customer
+        cust = Customer.objects.create(name="عميل")
+        self.c.post(self.url, {"step": "upload", "customer": cust.pk, "files": [bad]})
+        page = self.c.get(self.url).content.decode()
+        self.assertIn("مش ملف Excel", page)
+        self.assertNotIn("تأكيد وتسجيل", page)
+
+
+class HistoryWithPaymentsTests(TestCase):
+    """علامة "سجّل الدفعات": الدفعات بتتسجل على الحساب بتاريخها ونوعها من غير ما تلمس الخزن"""
+
+    def setUp(self):
+        self.u, self.c = login("boss", ROLE_ACCOUNTS_MANAGER)
+
+    def test_supplier_payments(self):
+        url = reverse("supplier_history")
+        cash_before = CashEntry.objects.count()
+        self.c.post(url, {"step": "upload", "party": "المصنع", "file": sheet(ROWS), "with_payments": "1"})
+        self.assertIn("الدفعات (هتتسجل)", self.c.get(url).content.decode())
+        self.c.post(url, {"step": "confirm"})
+        sup = Supplier.objects.get(name="المصنع")
+        goods = D(41400 * 2 + 49200 + 16810)
+        self.assertEqual(sup.balance, goods - D(679354 + 50000))
+        self.assertEqual(SupplierPayment.objects.filter(supplier=sup).count(), 2)
+        self.assertEqual(CashEntry.objects.count(), cash_before)                     # الخزن ماتلمستش
+        st = supplier_statement(sup)
+        self.assertTrue(any("خيط" in e["no"] for e in st["entries"]))
+        self.c.post(url, {"step": "undo", "party_id": sup.pk})
+        self.assertFalse(SupplierPayment.objects.filter(supplier=sup).exists())
+        self.assertEqual(Supplier.objects.get(pk=sup.pk).balance, 0)
+
+    def test_customer_payments(self):
+        from trade.models import Customer, Payment
+        url = reverse("customer_history")
+        rows = [[datetime(2026, 10, 1), "A1008", "تريكو موهير بولو", 10, 600, 6000, None, None],
+                [datetime(2026, 10, 3), None, "دفعة", None, None, None, 2500, "تحويل"]]
+        self.c.post(url, {"step": "upload", "party": "تاجر", "file": sheet(rows), "with_payments": "1"})
+        self.c.post(url, {"step": "confirm"})
+        cust = Customer.objects.get(name="تاجر")
+        self.assertEqual(Customer.objects.with_balance().get(pk=cust.pk).balance, D("3500"))
+        p = Payment.objects.get(customer=cust)
+        self.assertEqual((p.amount, p.method, p.box), (D("2500"), "transfer", None))
+        self.assertEqual(CashEntry.objects.count(), 0)
+        self.c.post(url, {"step": "undo", "party_id": cust.pk})
+        self.assertFalse(Payment.objects.filter(customer=cust).exists())
+        self.assertEqual(Customer.objects.with_balance().get(pk=cust.pk).balance, 0)

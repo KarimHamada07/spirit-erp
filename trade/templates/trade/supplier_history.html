@@ -19,6 +19,7 @@
      data-tip="شيت حساب مصنع/مورد: البضاعة بتدخل المخزن">حساب مورد / مصنع</a>
   <a href="{% url 'customer_history' %}" class="btn btn-sm {% if kind == 'customer' %}btn-dark{% else %}btn-outline-dark{% endif %}"
      data-tip="كشف حساب عميل: فواتير بيع آجل والبضاعة بتخرج من المخزن">حساب عميل</a>
+  <a href="{% url 'invoice_import' %}" class="btn btn-sm btn-outline-dark" data-tip="فواتير بيع Excel: ملف (أو شيت) لكل فاتورة">فواتير بيع</a>
 </div>
 
 {% if not data %}
@@ -35,7 +36,8 @@
     <li>البضاعة <b>بتخرج من المخزن</b>، والمكسب بيتحسب من تكلفة الصنف (ارفع شيت المصنع الأول عشان التكلفة والرصيد).</li>
     {% endif %}
     <li>الصنف اللي مش متكوّد بيتكوّد بالكود والاسم، والكمية على مقاس "{{ lump }}" (الجرد يوزّعها بعد كده).</li>
-    <li>سطور <b>الدفعات</b> مش بتتسجل من هنا: بتنزل من <b>شيت حركة الخزنة</b> عشان ماتتسجلش مرتين.</li>
+    <li>سطور <b>الدفعات</b>: علّم تحت لو عايزها تتسجل من الشيت ده (على حساب {{ label }} بتاريخها ونوعها، من غير ما تلمس أرصدة الخزن).
+      لو هتنزلها من شيت حركة الخزنة سيب العلامة فاضية عشان ماتتسجلش مرتين.</li>
   </ul>
   <div class="form-group">
     <label for="sh-party">اسم {{ label }}</label>
@@ -44,6 +46,8 @@
     <datalist id="sh-parties">{% for s in parties %}<option value="{{ s }}">{% endfor %}</datalist>
   </div>
   <div class="form-group"><input type="file" name="file" accept=".xlsx" required class="form-control"></div>
+  <label class="d-block mb-3"><input type="checkbox" name="with_payments" value="1" checked>
+    <b>سجّل الدفعات اللي في الشيت</b> على حساب {{ label }} (من غير ما تلمس أرصدة الخزن)</label>
   <button class="btn btn-primary" data-tip="بيقرا الشيت ويوريك معاينة قبل ما يسجّل حاجة"><i class="fas fa-eye"></i> معاينة</button>
 </form>
 {% else %}
@@ -53,8 +57,13 @@
   <div class="sh-kpi">
     <div><small>بضاعة</small><b>{{ data.totals.pieces|intcomma }}</b> قطعة</div>
     <div><small>قيمتها</small><b>{{ data.totals.goods|floatformat:2|intcomma }}</b></div>
+    {% if with_pay %}
+    <div><small>الدفعات (هتتسجل)</small><b>{{ data.totals.paid|floatformat:2|intcomma }}</b> ({{ data.payments|length }})</div>
+    <div class="due"><small>الرصيد بعد التسجيل</small><b>{{ data.totals.balance|floatformat:2|intcomma }}</b></div>
+    {% else %}
     <div class="due"><small>هيتضاف على حسابه</small><b>{{ data.totals.goods|floatformat:2|intcomma }}</b></div>
     <div><small>دفعات في الشيت (مش هتتسجل من هنا)</small><b>{{ data.totals.paid|floatformat:2|intcomma }}</b> ({{ data.payments|length }})</div>
+    {% endif %}
     <div><small>{% if kind == "supplier" %}فواتير توريد{% else %}فواتير بيع آجل{% endif %}</small><b>{{ data.totals.days }}</b> (يوم لكل فاتورة)</div>
   </div>
   {% if data.errors %}
@@ -68,7 +77,8 @@
   <div class="text-muted mb-2" style="font-size:14px">
     {% if kind == "supplier" %}✔ البضاعة هتدخل المخزن بسعر الشراء كتكلفة{% else %}✔ البضاعة هتخرج من المخزن والمكسب من تكلفة الصنف{% endif %}
     ✔ هتظهر في كشف حساب {{ label }} بالتواريخ
-    ✔ الدفعات هتنزل من شيت حركة الخزنة (بعد كده الرصيد هيبقى {{ data.totals.balance|floatformat:2|intcomma }})</div>
+    {% if with_pay %}✔ الدفعات هتتسجل بتاريخها ونوعها على الحساب (من غير ما تلمس أرصدة الخزن)
+    {% else %}✔ الدفعات هتنزل من شيت حركة الخزنة (بعد كده الرصيد هيبقى {{ data.totals.balance|floatformat:2|intcomma }}){% endif %}</div>
   <div class="d-flex flex-wrap" style="gap:8px">
     {% if not data.errors %}
     <form method="post">{% csrf_token %}<input type="hidden" name="step" value="confirm">
@@ -85,7 +95,7 @@
       <thead><tr><th>التاريخ</th><th>الكود</th><th>الصنف</th><th>العدد</th><th>السعر</th></tr></thead>
       <tbody>{% for g in data.goods %}<tr><td>{{ g.date }}</td><td><b>{{ g.code }}</b></td><td>{{ g.name }}</td><td>{{ g.qty }}</td><td>{{ g.price }}</td></tr>{% endfor %}</tbody>
     </table></div></div></div>
-  <div class="col-lg-5"><div class="card"><div class="card-header"><h3 class="card-title">الدفعات ({{ data.payments|length }}) — للمعلومة بس</h3></div>
+  <div class="col-lg-5"><div class="card"><div class="card-header"><h3 class="card-title">الدفعات ({{ data.payments|length }}){% if not with_pay %} — للمعلومة بس{% endif %}</h3></div>
     <div class="card-body p-0"><table class="table table-sm mb-0 sh-tbl">
       <thead><tr><th>التاريخ</th><th>المبلغ</th><th>النوع</th></tr></thead>
       <tbody>{% for p in data.payments %}<tr><td>{{ p.date }}</td><td>{{ p.amount|floatformat:2|intcomma }}</td><td>{{ p.note|default:"—" }}</td></tr>{% endfor %}</tbody>
