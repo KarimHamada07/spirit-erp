@@ -282,3 +282,31 @@ class OvernightWorkDayTests(PayrollTests):
         self.assertEqual((row["status"], row["early"], row["overtime"]), ("حضور", 0, 9 * 60))   # 18:00 ← 3:00
         nxt = next(r for r in st["days"] if r["date"] == d + timedelta(days=2))   # 2 أكتوبر جمعة إجازة
         self.assertEqual(nxt["status"], "غياب")                          # الانصراف ماعملش يوم حضور تاني
+
+
+class LeaveReportEditTests(TestCase):
+    def setUp(self):
+        self.emp, self.emp_c = login("ahmed")
+        self.mgr, self.mgr_c = login("mgr", ROLE_ACCOUNTS_MANAGER)
+
+    def test_report_and_edit(self):
+        lv = LeaveRequest.objects.create(user=self.emp, kind="annual", start_date=date(2026, 10, 5),
+                                         end_date=date(2026, 10, 7), status="approved")
+        LeaveRequest.objects.create(user=self.emp, kind="permission", start_date=date(2026, 10, 9),
+                                    end_date=date(2026, 10, 9), hours=D("2"), status="pending")
+        url = reverse("leave_report")
+        self.assertEqual(self.emp_c.get(url).status_code, 403)                      # الموظف مالوش التقرير
+        page = self.mgr_c.get(url, {"from": "2026-10-01", "to": "2026-10-31"}).content.decode()
+        for t in ("إجازة سنوية", "3 يوم", "2 ساعة", "مستني الموافقة"):
+            self.assertIn(t, page)
+        x = self.mgr_c.get(url, {"from": "2026-10-01", "to": "2026-10-31", "format": "xlsx"})
+        self.assertTrue(x["Content-Type"].startswith("application/vnd.openxmlformats"))
+        r = self.mgr_c.post(reverse("leave_edit", args=[lv.pk]), {
+            "kind": "monthly", "status": "approved", "start_date": "2026-10-05", "end_date": "2026-10-06",
+            "reason": "ظروف", "review_note": "اتعدلت"})
+        self.assertEqual(r.status_code, 302)
+        lv.refresh_from_db()
+        self.assertEqual((lv.kind, lv.days, lv.reason), ("monthly", 2, "ظروف"))
+        self.assertEqual(self.emp_c.post(reverse("leave_edit", args=[lv.pk]), {"delete": "1"}).status_code, 403)
+        self.mgr_c.post(reverse("leave_edit", args=[lv.pk]), {"delete": "1"})
+        self.assertFalse(LeaveRequest.objects.filter(pk=lv.pk).exists())

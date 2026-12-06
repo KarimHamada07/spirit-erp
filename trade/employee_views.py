@@ -240,3 +240,129 @@ def leave_review(request, pk):
               f"({lv.start_date} → {lv.end_date})")
     messages.success(request, "اتوافق على الطلب" if approve else "اترفض الطلب")
     return redirect("leaves")
+
+
+# ---------------------------------------------------------------- تقرير الإجازات + تعديلها (مدير الحسابات)
+def _leave_admin(user):
+    return user.is_superuser or user.has_perm("trade.approve_leaverequest")
+
+
+@staff_member_required
+def leave_report(request):
+    """كل طلبات الإجازات والأذونات بفلتر (الفترة/الموظف/النوع/الحالة) + إجمالي أيام كل موظف + Excel"""
+    from collections import OrderedDict
+
+    from django.db.models import Q
+
+    from .exports import xlsx_response
+    if not _leave_admin(request.user):
+        raise PermissionDenied
+    today = timezone.localdate()
+    try:
+        d1 = date.fromisoformat(request.GET.get("from", ""))
+    except ValueError:
+        d1 = today.replace(month=1, day=1)
+    try:
+        d2 = date.fromisoformat(request.GET.get("to", ""))
+    except ValueError:
+        d2 = today.replace(month=12, day=31)
+    qs = (LeaveRequest.objects.filter(start_date__lte=d2, end_date__gte=d1)
+          .select_related("user", "reviewed_by").order_by("-start_date", "-id"))
+    user_id, kind, status = request.GET.get("user", ""), request.GET.get("kind", ""), request.GET.get("status", "")
+    if user_id:
+        qs = qs.filter(user_id=user_id)
+    if kind:
+        qs = qs.filter(kind=kind)
+    if status:
+        qs = qs.filter(status=status)
+    rows = list(qs)
+    kinds = [k for k, _ in LeaveRequest.KINDS]
+    totals = OrderedDict()
+    for lv in rows:
+        t = totals.setdefault(lv.user_id, {"user": lv.user, **{k: 0 for k in kinds}, "hours": Decimal(0),
+                                           "pending": 0, "days": 0})
+        if lv.status == LeaveRequest.APPROVED:
+            if lv.kind == "permission":
+                t["hours"] += lv.hours or 0
+            else:
+                t[lv.kind] += lv.days
+                t["days"] += lv.days
+        elif lv.status == LeaveRequest.PENDING:
+            t["pending"] += 1
+    for t in totals.values():
+        t["by_kind"] = [t[k] for k in kinds if k != "permission"]
+    if request.GET.get("format") == "xlsx":
+        return xlsx_response([
+            ("الطلبات", ["الموظف", "النوع", "من", "لحد", "الأيام", "الساعات", "السبب", "الحالة", "راجعها", "ملاحظة"],
+             [[_name(lv.user), lv.get_kind_display(), lv.start_date, lv.end_date,
+               lv.days if lv.kind != "permission" else None, float(lv.hours) if lv.hours else None, lv.reason,
+               lv.get_status_display(), _name(lv.reviewed_by) if lv.reviewed_by_id else "", lv.review_note]
+              for lv in rows]),
+            ("إجمالي الموظفين", ["الموظف"] + [v for k, v in LeaveRequest.KINDS if k != "permission"]
+             + ["إجمالي الأيام", "ساعات الأذونات", "طلبات مستنية"],
+             [[_name(t["user"])] + [t[k] for k in kinds if k != "permission"] + [t["days"], float(t["hours"]), t["pending"]]
+              for t in totals.values()]),
+        ], f"leaves-{d1}-{d2}")
+    users = (get_user_model().objects.filter(Q(leaves__isnull=False) | Q(employee__isnull=False))
+             .distinct().order_by("first_name", "username"))
+    return render(request, "trade/leave_report.html", {
+        **admin.site.each_context(request), "title": "تقرير الإجازات", "rows": rows, "totals": totals.values(),
+        "d1": d1, "d2": d2, "user_id": user_id, "kind": kind, "status": status, "users": users,
+        "kinds": LeaveRequest.KINDS, "statuses": LeaveRequest.STATUSES,
+        "day_kinds": [(k, v) for k, v in LeaveRequest.KINDS if k != "permission"]})
+
+
+@staff_member_required
+def leave_edit(request, pk):
+    """تعديل طلب إجازة/إذن (النوع، التاريخ، الساعات، السبب، الحالة) — لمدير الحسابات"""
+    lv = get_object_or_404(LeaveRequest.objects.select_related("user"), pk=pk)
+    if not _leave_admin(request.user):
+        raise PermissionDenied
+    back = request.GET.get("next") or reverse("leave_report")
+    if not back.startswith("/"):
+        back = reverse("leave_report")
+    if request.method == "POST":
+        if request.POST.get("delete"):
+            log_event(f"🗑 اتمسح طلب {lv.get_kind_display()} {_name(lv.user)} ({lv.start_date} → {lv.end_date})",
+                      user=request.user)
+            lv.delete()
+            messages.success(request, "اتمسح الطلب")
+            return redirect(back)
+        old = f"{lv.get_kind_display()} {lv.start_date} → {lv.end_date} ({lv.get_status_display()})"
+        kind = request.POST.get("kind")
+        status = request.POST.get("status")
+        try:
+            d1 = date.fromisoformat(request.POST.get("start_date", ""))
+            d2 = date.fromisoformat(request.POST.get("end_date") or request.POST.get("start_date", ""))
+        except ValueError:
+            messages.error(request, "اكتب التاريخ صح")
+            return redirect(request.get_full_path())
+        if kind not in dict(LeaveRequest.KINDS) or status not in dict(LeaveRequest.STATUSES):
+            messages.error(request, "اختار النوع والحالة")
+            return redirect(request.get_full_path())
+        if d2 < d1:
+            d1, d2 = d2, d1
+        hours = None
+        if kind == "permission":
+            try:
+                hours = Decimal(request.POST.get("hours") or "0")
+            except InvalidOperation:
+                hours = Decimal("0")
+            if not 0 < hours <= 12:
+                messages.error(request, "اكتب عدد ساعات الإذن (من 0.5 لـ 12)")
+                return redirect(request.get_full_path())
+            d2 = d1
+        lv.kind, lv.start_date, lv.end_date, lv.hours = kind, d1, d2, hours
+        lv.reason = request.POST.get("reason", "").strip()[:200]
+        lv.review_note = request.POST.get("review_note", "").strip()[:200]
+        if status != lv.status:
+            lv.status = status
+            lv.reviewed_by = request.user if status != LeaveRequest.PENDING else None
+        lv.save()
+        new = f"{lv.get_kind_display()} {lv.start_date} → {lv.end_date} ({lv.get_status_display()})"
+        log_event(f"✏️ اتعدّل طلب {_name(lv.user)}: {old}  ⬅  {new}", user=request.user)
+        messages.success(request, "اتعدّل الطلب")
+        return redirect(back)
+    return render(request, "trade/leave_edit.html", {
+        **admin.site.each_context(request), "title": f"تعديل طلب {_name(lv.user)}", "lv": lv,
+        "kinds": LeaveRequest.KINDS, "statuses": LeaveRequest.STATUSES, "back": back})

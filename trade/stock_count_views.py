@@ -47,7 +47,8 @@ def stock_count_detail(request, pk):
                     .order_by("model__name", "size", "color"))
     # الأصناف اللي ليها رصيد (أو اتعدت قبل كده)، والموظف بيعد من غير ما يشوف رصيد السيستم
     blind = not (request.user.is_superuser or request.user.has_perm("trade.approve_saleinvoice"))
-    variants = [v for v in variants if v.quantity > 0 or v.pk in lines]
+    # كل الأصناف النشطة بتظهر للعد (حتى اللي رصيدها صفر أو بالسالب: ممكن تبقى موجودة فعلاً)، واللي ليها رصيد الأول
+    variants.sort(key=lambda v: 0 if (v.quantity > 0 or v.pk in lines) else 1)
     data = [{"id": v.pk, "name": v.model.name, "code": v.model.code, "size": v.size, "color": v.color,
              "system": None if blind else v.quantity, "counted": lines[v.pk].counted if v.pk in lines else None,
              "cost": 0 if blind else float(v.avg_cost)} for v in variants]

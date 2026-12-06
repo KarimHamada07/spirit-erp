@@ -8,6 +8,7 @@
   .sc-chips a { display: inline-block; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--erp-line,#ddd); margin: 0 0 6px 6px; text-decoration: none; color: var(--erp-ink,#111); font-weight: 700; font-size: 14px; }
   .sc-chips a.on { background: #000; color: #fff; border-color: #000; }
   #sc-table input { width: 90px; text-align: center; font-weight: 800; }
+  #sc-table tr.sc-err input { border-color: #fe0000; background: rgba(254,0,0,.08); }
   .diff-plus { color: #0a7d33; font-weight: 800; } .diff-minus { color: #fe0000; font-weight: 800; }
   [data-bs-theme=dark] .diff-plus { color: #4cd07d; }
   tr.done td { background: color-mix(in srgb, #18a957 7%, transparent); }
@@ -65,7 +66,7 @@
     tbody.innerHTML = list.map(function (v) {
       var diff = v.counted === null ? "" : v.counted - v.system;
       return '<tr data-id="' + v.id + '" class="' + (v.counted !== null ? "done" : "") + '"><td>' + esc(lbl(v)) + "</td><td>" + esc(v.code) + "</td>" + (BLIND ? "" : "<td>" + v.system + "</td>") +
-        '<td><input type="number" min="0" class="form-control form-control-sm" value="' + (v.counted === null ? "" : v.counted) + '"' + (EDIT ? "" : " disabled") + "></td>" +
+        '<td><input type="text" inputmode="numeric" pattern="[0-9٠-٩۰-۹]*" class="form-control form-control-sm sc-qty" value="' + (v.counted === null ? "" : v.counted) + '"' + (EDIT ? "" : " disabled") + "></td>" +
         (BLIND ? "" : '<td class="' + (diff > 0 ? "diff-plus" : diff < 0 ? "diff-minus" : "") + '">' + (diff === "" ? "—" : (diff > 0 ? "+" : "") + diff) + "</td>") + "</tr>";
     }).join("") || '<tr><td colspan="5" class="text-muted p-3">مفيش أصناف بالبحث ده.</td></tr>';
     sums();
@@ -74,16 +75,24 @@
   tbody.addEventListener("input", function (e) {
     var tr = e.target.closest("tr"); if (!tr) return;
     var id = +tr.getAttribute("data-id"), v = V.find(function (x) { return x.id === id; });
-    var raw = e.target.value.trim();
+    if (!e.target.classList.contains("sc-qty")) return;
+    // الأرقام العربي (٠١٢) من كيبورد الموبايل بتتحول لأرقام عادية
+    var raw = e.target.value.replace(/[٠-٩]/g, function (d) { return d.charCodeAt(0) - 1632; })
+                            .replace(/[۰-۹]/g, function (d) { return d.charCodeAt(0) - 1776; }).replace(/[^0-9]/g, "");
+    if (raw !== e.target.value) e.target.value = raw;
     v.counted = raw === "" ? null : Math.max(0, parseInt(raw, 10) || 0);
     clearTimeout(timers[id]);
     timers[id] = setTimeout(function () {
       fetch(url, {method: "POST", headers: {"Content-Type": "application/json", "X-CSRFToken": csrf},
-                  body: JSON.stringify({variant: id, counted: v.counted})});
+                  body: JSON.stringify({variant: id, counted: v.counted})})
+        .then(function (r) { tr.classList.toggle("sc-err", !r.ok); })
+        .catch(function () { tr.classList.add("sc-err"); });
     }, 400);
-    var diff = v.counted === null ? "" : v.counted - v.system, cell = tr.lastElementChild;
-    cell.textContent = diff === "" ? "—" : (diff > 0 ? "+" : "") + diff;
-    cell.className = diff > 0 ? "diff-plus" : diff < 0 ? "diff-minus" : "";
+    if (!BLIND) {                 // الجرد الأعمى مالوش عمود فرق (آخر خانة فيه هي خانة العدد نفسها)
+      var diff = v.counted === null ? "" : v.counted - v.system, cell = tr.lastElementChild;
+      cell.textContent = diff === "" ? "—" : (diff > 0 ? "+" : "") + diff;
+      cell.className = diff > 0 ? "diff-plus" : diff < 0 ? "diff-minus" : "";
+    }
     tr.classList.toggle("done", v.counted !== null);
     sums();
   });

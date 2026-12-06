@@ -1,0 +1,34 @@
+{% extends "admin/base.html" %}
+{% block content_title %}{{ title }}{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+{% block content %}
+<form method="post" class="card card-body" style="max-width:640px">{% csrf_token %}
+  <div class="row">
+    <div class="col-md-6 mb-2"><label>النوع</label><select name="kind" id="le-kind" class="form-control">
+      {% for k, v in kinds %}<option value="{{ k }}" {% if lv.kind == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+    <div class="col-md-6 mb-2"><label>الحالة</label><select name="status" class="form-control">
+      {% for k, v in statuses %}<option value="{{ k }}" {% if lv.status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+    <div class="col-md-6 mb-2"><label>من يوم</label><input type="date" name="start_date" value="{{ lv.start_date|date:'Y-m-d' }}" class="form-control" required></div>
+    <div class="col-md-6 mb-2" id="le-end"><label>لحد يوم</label><input type="date" name="end_date" value="{{ lv.end_date|date:'Y-m-d' }}" class="form-control"></div>
+    <div class="col-md-6 mb-2" id="le-hours"><label>عدد الساعات (للإذن)</label><input type="number" step="0.5" min="0.5" max="12" name="hours" value="{{ lv.hours|default:'' }}" class="form-control"></div>
+    <div class="col-12 mb-2"><label>السبب</label><input name="reason" value="{{ lv.reason }}" maxlength="200" class="form-control"></div>
+    <div class="col-12 mb-3"><label>ملاحظة المراجعة</label><input name="review_note" value="{{ lv.review_note }}" maxlength="200" class="form-control"></div>
+  </div>
+  <div class="d-flex flex-wrap" style="gap:8px">
+    <button class="btn btn-primary" data-tip="احفظ التعديل"><i class="fas fa-check"></i> احفظ</button>
+    <a href="{{ back }}" class="btn btn-outline-secondary">رجوع</a>
+    <span class="flex-grow-1"></span>
+    <button name="delete" value="1" class="btn btn-outline-danger" formnovalidate onclick="return confirm('مسح الطلب ده نهائي؟')"
+            data-tip="امسح الطلب خالص"><i class="fas fa-trash"></i> امسح الطلب</button>
+  </div>
+</form>
+<script>
+(function () {
+  var k = document.getElementById("le-kind");
+  function sync() { var p = k.value === "permission";
+    document.getElementById("le-hours").style.display = p ? "" : "none";
+    document.getElementById("le-end").style.display = p ? "none" : ""; }
+  k.addEventListener("change", sync); sync();
+})();
+</script>
+{% endblock %}
