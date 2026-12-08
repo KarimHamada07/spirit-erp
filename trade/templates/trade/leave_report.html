@@ -1,0 +1,48 @@
+{% extends "admin/base.html" %}
+{% load humanize barcode_tags %}
+{% block content_title %}تقرير الإجازات{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+{% block content %}
+<style>
+  .lr-tbl { font-size: 13.5px; }
+  .lr-tbl td, .lr-tbl th { vertical-align: middle; white-space: nowrap; }
+  .st-pending { color: #b8860b; font-weight: 700; } .st-approved { font-weight: 700; } .st-rejected { color: #fe0000; font-weight: 700; }
+</style>
+<form method="get" class="card card-body mb-3 d-flex flex-row flex-wrap align-items-end" style="gap:10px">
+  <div><label class="mb-1">من</label><input type="date" name="from" value="{{ d1|date:'Y-m-d' }}" class="form-control"></div>
+  <div><label class="mb-1">لحد</label><input type="date" name="to" value="{{ d2|date:'Y-m-d' }}" class="form-control"></div>
+  <div><label class="mb-1">الموظف</label><select name="user" class="form-control"><option value="">الكل</option>
+    {% for u in users %}<option value="{{ u.pk }}" {% if user_id == u.pk|stringformat:"s" %}selected{% endif %}>{{ u.get_full_name|default:u.username }}</option>{% endfor %}</select></div>
+  <div><label class="mb-1">النوع</label><select name="kind" class="form-control"><option value="">الكل</option>
+    {% for k, v in kinds %}<option value="{{ k }}" {% if kind == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label class="mb-1">الحالة</label><select name="status" class="form-control"><option value="">الكل</option>
+    {% for k, v in statuses %}<option value="{{ k }}" {% if status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <button class="btn btn-dark" data-tip="اعرض التقرير بالفلتر ده">عرض</button>
+  <a class="btn btn-outline-dark" href="?{{ request.GET.urlencode }}&format=xlsx" data-tip="نزّل التقرير Excel (الطلبات + إجمالي كل موظف)"><i class="fas fa-file-excel"></i> Excel</a>
+</form>
+
+{% if totals %}
+<div class="card mb-3"><div class="card-header"><h3 class="card-title">إجمالي كل موظف (الموافق عليه)</h3></div>
+  <div class="card-body p-0 table-responsive"><table class="table table-sm mb-0 lr-tbl">
+    <thead><tr><th>الموظف</th>{% for k, v in day_kinds %}<th>{{ v }}</th>{% endfor %}<th>إجمالي الأيام</th><th>ساعات أذونات</th><th>مستني موافقة</th></tr></thead>
+    <tbody>{% for t in totals %}<tr><td><b>{{ t.user.get_full_name|default:t.user.username }}</b></td>
+      {% for n in t.by_kind %}<td>{{ n|default:"—" }}</td>{% endfor %}
+      <td><b>{{ t.days }}</b></td><td>{{ t.hours|floatformat:-1|default:"—" }}</td>
+      <td>{% if t.pending %}<span class="st-pending">{{ t.pending }}</span>{% else %}—{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div></div>
+{% endif %}
+
+<div class="card"><div class="card-header"><h3 class="card-title">الطلبات ({{ rows|length }})</h3></div>
+  <div class="card-body p-0 table-responsive"><table class="table table-sm mb-0 lr-tbl">
+    <thead><tr><th>الموظف</th><th>النوع</th><th>من</th><th>لحد</th><th>المدة</th><th>السبب</th><th>الحالة</th><th>راجعها</th><th></th></tr></thead>
+    <tbody>{% for lv in rows %}<tr>
+      <td><b>{{ lv.user.get_full_name|default:lv.user.username }}</b></td><td>{{ lv.get_kind_display }}</td>
+      <td>{{ lv.start_date|date:"d/m/Y" }}</td><td>{{ lv.end_date|date:"d/m/Y" }}</td>
+      <td>{% if lv.kind == "permission" %}{{ lv.hours|floatformat:-1 }} ساعة{% else %}{{ lv.days }} يوم{% endif %}</td>
+      <td>{{ lv.reason|default:"—" }}</td>
+      <td class="st-{{ lv.status }}">{{ lv.get_status_display }}{% if lv.review_note %}<small class="d-block text-muted">{{ lv.review_note }}</small>{% endif %}</td>
+      <td>{% if lv.reviewed_by %}{{ lv.reviewed_by|who }}{% else %}—{% endif %}</td>
+      <td><a href="{% url 'leave_edit' lv.pk %}?next={{ request.get_full_path|urlencode }}" class="btn btn-sm btn-outline-dark" data-tip="عدّل الطلب (النوع، التاريخ، الحالة) أو امسحه"><i class="fas fa-pen"></i> تعديل</a></td>
+    </tr>{% empty %}<tr><td colspan="9" class="text-muted p-3">مفيش طلبات في الفترة دي.</td></tr>{% endfor %}</tbody>
+  </table></div></div>
+{% endblock %}

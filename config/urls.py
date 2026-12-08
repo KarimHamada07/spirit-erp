@@ -39,7 +39,7 @@ from trade.debt_views import debt_followup_add, debts
 from trade.supplier_views import (purchase_return_print, supplier_statement_page, supplier_statement_view,
                                   suppliers)
 from trade.employee_views import (employee_detail, employee_statement_file, employee_txn_add, employees,
-                                  leave_request, leave_review, leaves, my_statement, payroll, payroll_approve)
+                                  leave_edit, leave_report, leave_request, leave_review, leaves, my_statement, payroll, payroll_approve)
 from trade.mission_views import (mission_approvals, mission_photo, mission_point, mission_request, mission_start,
                                  missions_report, my_missions)
 from trade.stock_count_views import (reorder, reorder_create, stock_count_action, stock_count_detail,
@@ -116,6 +116,8 @@ urlpatterns = [
     path("leaves/", leaves, name="leaves"),
     path("leaves/request/", leave_request, name="leave_request"),
     path("leaves/<int:pk>/review/", leave_review, name="leave_review"),
+    path("leaves/report/", leave_report, name="leave_report"),
+    path("leaves/<int:pk>/edit/", leave_edit, name="leave_edit"),
     path("stock-count/", stock_counts, name="stock_counts"),
     path("production/cut/", cut_sheets, name="cut_sheets"),
     path("production/cut/<int:pk>/receive/", cut_receive, name="cut_receive"),

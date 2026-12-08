@@ -89,6 +89,7 @@ MENU = [
         ("استيراد وتصدير Excel", "data_center", "fas fa-file-import", "trade.import_data"),
         ("الموظفين والمرتبات", "employees", "fas fa-people-group", "trade.view_employeetxn"),
         ("الحضور والانصراف", "attendance_report", "fas fa-user-clock", "trade.view_attendance"),
+        ("تقرير الإجازات", "leave_report", "fas fa-umbrella-beach", "trade.approve_leaverequest"),
         ("المأموريات", "missions_report", "fas fa-route", "trade.view_mission"),
         ("موافقات المأموريات", "mission_approvals", "fas fa-calendar-check", "trade.approve_mission"),
     ]),
