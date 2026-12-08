@@ -250,7 +250,14 @@ def invoice_import(request):
             if len(files) > 200:
                 messages.error(request, "أقصى عدد 200 ملف في المرة")
                 return redirect(key)
-            request.session[key], request.session[key + "_customer"] = hi.parse_invoices(files), customer.pk
+            try:
+                parsed = hi.parse_invoices(files)
+            except Exception:                                  # أي ملف غريب: رسالة بدل 500
+                import logging
+                logging.getLogger(__name__).exception("invoice import parse failed")
+                messages.error(request, "مقدرتش أقرا الملفات دي. اتأكد إنها Excel (xlsx) بشكل الفاتورة، أو ابعتها للمسؤول")
+                return redirect(key)
+            request.session[key], request.session[key + "_customer"] = parsed, customer.pk
             return redirect(key)
         if step == "cancel":
             request.session.pop(key, None)

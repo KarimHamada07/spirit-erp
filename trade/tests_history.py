@@ -255,3 +255,39 @@ class HistoryWithPaymentsTests(TestCase):
         self.c.post(url, {"step": "undo", "party_id": cust.pk})
         self.assertFalse(Payment.objects.filter(customer=cust).exists())
         self.assertEqual(Customer.objects.with_balance().get(pk=cust.pk).balance, 0)
+
+
+class InvoiceShapesTests(TestCase):
+    """أشكال تانية للفاتورة كانت بتوقّع الصفحة (500): عناوين مختلفة، عربي، تاريخ Excel في خلية لوحده"""
+
+    def make(self, headers, date_label="Date :  3-11-2026", date_val=None, disc=("الخصم", 150, 0.1)):
+        wb = Workbook()
+        ws = wb.active
+        ws["D2"], ws["D3"], ws["D4"] = "Client : x", "Invoice No. : 5", date_label
+        if date_val:
+            ws["E4"] = date_val
+        for c, v in zip("ABCDEF", headers):
+            ws[f"{c}5"] = v
+        ws["A6"], ws["B6"], ws["C6"], ws["D6"], ws["E6"] = "F1", "تريكو", "اسود", 3, 500
+        ws["A8"], ws["B8"], ws["C8"] = disc
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        buf.name = "t.xlsx"
+        return buf
+
+    def test_shapes(self):
+        from trade.history_import import parse_invoices
+        shapes = [
+            self.make(["CODE", "Description", "Color", "Quantity", "Unit Price", "Total"]),
+            self.make(["كود الصنف", "الصنف", "اللون", "الكمية", "السعر", "الاجمالي"], "التاريخ", datetime(2026, 11, 3)),
+            self.make(["CODE", "Discription", "color", "Qty", "Price", "Total"], "Date :", datetime(2026, 11, 3)),
+            self.make(["CODE", "Discription", "color", "Qty", "Price", "Total"], disc=("Discount", 150, 0.1)),
+        ]
+        for f in shapes:
+            d = parse_invoices([f])
+            self.assertEqual(d["errors"], [])
+            inv = d["invoices"][0]
+            self.assertEqual((inv["date"], inv["net"], inv["number"]), ("2026-11-03", "1350.00", "5"))
+        d = parse_invoices([self.make(["CODE", "Discription", "color", "Qty", "x", "Total"])])
+        self.assertIn("السعر/Price", d["errors"][0])                                # رسالة مش 500

@@ -358,39 +358,78 @@ def _clean_name(s):
     return s.strip()
 
 
+# عناوين الأعمدة المقبولة (إنجليزي وعربي، والمقارنة بأول الكلمة من غير مسافات)
+COLUMNS = {
+    "code": ("code", "item code", "كود", "الكود", "كود الصنف"),
+    "disc": ("discription", "description", "desc", "item", "product", "الصنف", "اسم الصنف", "البيان", "الوصف"),
+    "color": ("color", "colour", "اللون", "لون"),
+    "qty": ("qty", "quantity", "quantit", "pcs", "pieces", "عدد", "العدد", "الكمية", "كمية"),
+    "price": ("price", "unit price", "سعر", "السعر", "سعر القطعة"),
+}
+
+
+def _head_key(text):
+    t = _norm(text).lower().replace(".", "").strip()
+    for key, names in COLUMNS.items():
+        if any(t == n or t.startswith(n + " ") or (len(n) > 3 and t.startswith(n)) for n in names):
+            return key
+    return None
+
+
+def _label_value(rows, keys):
+    """قيمة خانة زي "Date : 3-11-2026" أو "التاريخ" وجنبها القيمة في الخلية اللي بعدها (نص أو تاريخ Excel)"""
+    for i, r in enumerate(rows[:15]):
+        for j, v in enumerate(r):
+            t = _norm(v).lower()
+            if v in (None, "") or not any(t.startswith(k) for k in keys):
+                continue
+            after = _after_colon(v)
+            if after:
+                return after
+            for x in r[j + 1:]:                                   # القيمة في خلية جنبها
+                if x not in (None, "", ":"):
+                    return x
+    return ""
+
+
 def _parse_sheet(ws, label):
     rows = [list(r) for r in ws.iter_rows(values_only=True)]
-    cells = [(i, j, v) for i, r in enumerate(rows) for j, v in enumerate(r) if v not in (None, "")]
-    def find(*keys):
-        for i, j, v in cells:
-            t = _norm(v).lower()
-            if any(t.startswith(k) for k in keys):
-                return i, j, v
-        return None
-    client, no, dt = find("client"), find("invoice"), find("date")
-    head = next(((i, j) for i, j, v in cells if _norm(v).lower() == "code"), None)
+    head = None
+    for i, r in enumerate(rows):
+        keys = [_head_key(v) for v in r]
+        if "code" in keys and ("qty" in keys or "price" in keys):
+            head = (i, keys)
+            break
     if not head:
         return None                                            # الشيت ده مش فاتورة
     errors = []
-    name = _clean_name(_after_colon(client[2])) if client else ""
-    number = _after_colon(no[2]) if no else ""
+    name = _clean_name(_label_value(rows, ("client", "customer", "العميل", "اسم العميل")))
+    number = str(_label_value(rows, ("invoice", "inv no", "رقم الفاتورة", "فاتورة رقم")) or "").strip()
+    if number.endswith(".0"):
+        number = number[:-2]
+    raw_date = _label_value(rows, ("date", "التاريخ", "تاريخ"))
     try:
-        d = _date(_after_colon(dt[2]) if dt else "", f"{label}")
+        d = _date(raw_date, label)
     except ValidationError:
-        d, _ = None, errors.append(f"{label}: التاريخ مش مظبوط ({dt[2] if dt else 'مش موجود'})")
-    hi, hj = head
-    hdr = [_norm(x).lower() for x in rows[hi][hj:]]
-    col = {k: next((hj + n for n, h in enumerate(hdr) if h.startswith(k)), None)
-           for k in ("code", "disc", "color", "qty", "price")}
+        d = None
+        errors.append(f"{label}: التاريخ مش مظبوط ({raw_date or 'مش موجود'})")
+    hi, keys = head
+    col = {k: (keys.index(k) if k in keys else None) for k in COLUMNS}
+    missing = [n for k, n in (("qty", "العدد/Qty"), ("price", "السعر/Price")) if col[k] is None]
+    if missing:
+        errors.append(f"{label}: عمود {' و'.join(missing)} مش موجود في صف العناوين")
+        return {"label": label, "customer": name, "number": number, "date": "", "lines": [], "pieces": 0,
+                "gross": "0", "discount": "0", "discount_pct": "", "net": "0", "pay": "credit", "errors": errors}
     lines, code, desc = [], "", ""
     for i in range(hi + 1, len(rows)):
         r = rows[i] + [None] * 10
-        first = _norm(r[0] if r else "")
-        if first.startswith("اجمالي") or first.startswith("الخصم"):
+        first = _norm(next((x for x in r[:3] if x not in (None, "")), "")).lower()
+        if first.startswith(("اجمالي", "الخصم", "خصم", "total", "discount", "الصافي", "صافي")):
             break
         has_code = r[col["code"]] not in (None, "")
         if has_code:
-            code, desc = str(r[col["code"]]).strip(), str(r[col["disc"]] or "").strip() if col["disc"] is not None else ""
+            code = str(r[col["code"]]).strip()
+            desc = str(r[col["disc"]] or "").strip() if col["disc"] is not None else ""
         qty, price = r[col["qty"]], r[col["price"]]
         if qty in (None, "") and price in (None, ""):
             continue
@@ -412,9 +451,10 @@ def _parse_sheet(ws, label):
                       "qty": int(q), "price": str(p)})
     disc_pct, disc_amount, pay = None, None, "credit"
     for i, r in enumerate(rows):
-        first = _norm(r[0] if r else "")
-        if first.startswith("الخصم"):
-            nums = [v for v in r[1:] if isinstance(v, (int, float))]
+        lead = next((j for j, x in enumerate(r[:3]) if x not in (None, "")), None)
+        first = _norm(r[lead]).lower() if lead is not None else ""
+        if first.startswith(("الخصم", "خصم", "discount")):
+            nums = [v for v in r[lead + 1:] if isinstance(v, (int, float))]
             pct = next((v for v in nums if 0 < v < 1), None)
             if pct is not None:
                 disc_pct = Decimal(str(pct * 100)).quantize(Decimal("0.01"))
@@ -445,13 +485,19 @@ def parse_invoices(files):
             continue
         found = False
         for ws in wb.worksheets:
-            inv = _parse_sheet(ws, f"{fname}" + (f" / {ws.title}" if len(wb.worksheets) > 1 else ""))
+            lbl = f"{fname}" + (f" / {ws.title}" if len(wb.worksheets) > 1 else "")
+            try:
+                inv = _parse_sheet(ws, lbl)
+            except Exception as e:                          # شكل غريب: رسالة واضحة بدل ما الصفحة تقع
+                found = True
+                errors.append(f"{lbl}: مقدرتش أقرا الفاتورة ({type(e).__name__}). ابعت الملف للمسؤول")
+                continue
             if inv:
                 found = True
                 errors.extend(inv["errors"])
                 invoices.append(inv)
         if not found:
-            errors.append(f"{fname}: مفيش فيه فاتورة (لازم يبقى فيه صف عناوين أوله CODE)")
+            errors.append(f"{fname}: مفيش فيه فاتورة (لازم يبقى فيه صف عناوين فيه CODE والعدد Qty والسعر Price)")
     nums = [i["number"] for i in invoices if i["number"]]
     dup = sorted({n for n in nums if nums.count(n) > 1})
     if dup:
