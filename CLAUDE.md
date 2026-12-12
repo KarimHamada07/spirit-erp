@@ -121,6 +121,9 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
   (`CutReceipt`). الصفحة `cut_views.cut_sheets` (+ Excel)، والإضافة/التعديل من لوحة الإدارة.
 - الجرد واقتراحات الطلب: `stock_count_views.py` (`StockCount.apply` بصلاحية `apply_stockcount`). الجرد بيعرض كل الأصناف النشطة
   (اللي ليها رصيد الأول)، وخانة العدد نص بيقبل الأرقام العربي، والجرد الأعمى مالوش عمود فرق (ماتكتبش على آخر خانة في الصف).
+- تعديل كمية المخزن يدوي من "المقاسات والألوان" (`admin.VariantStockForm`، `set_quantity` + سبب إجباري، لـ `apply_stockcount`)
+  وبيتسجل للمحاسب. فاتورة البيع: الصنف اللي مقاسه "مجمّع" ليه `SaleItem.manual_color` (لون باليد، إجباري) والكمية من رصيد المجمّع؛
+  الطباعة بتستخدم `SaleItem.color_label`. نقطة البيع: إعادة الرسم بـ `setHTML` (من غير ما الصفحة تنط).
 - تقرير الإجازات `employee_views.leave_report` (+ Excel) وتعديل/مسح أي طلب `leave_edit`، بصلاحية `approve_leaverequest`.
 - المبيعات: `SaleInvoice.channel` (قطاعي/جملة/تسويق/أون لاين؛ الجملة بسعر الجملة والباقي قطاعي)، `delivery`،
   `payment_plan` (خزن + "account" = من الحساب، و`account_amount`). حد ائتمان العميل أو تاريخ غير النهارده (من غير

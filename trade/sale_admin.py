@@ -111,8 +111,10 @@ class SaleItemForm(forms.ModelForm):
 
     class Meta:
         model = SaleItem
-        fields = ("quantity", "unit_price")
-        labels = {"quantity": "الكمية", "unit_price": "سعر القطعة"}
+        fields = ("quantity", "unit_price", "manual_color")
+        labels = {"quantity": "الكمية", "unit_price": "سعر القطعة", "manual_color": "اللون (يدوي)"}
+        widgets = {"manual_color": forms.TextInput(attrs={"class": "si-manual", "placeholder": "للمجمّع: اكتب اللون",
+                                                          "maxlength": "30"})}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -153,6 +155,14 @@ class SaleItemForm(forms.ModelForm):
             raise ValidationError("اختار اللون والمقاس للصنف ده")
         self.picked_variant = variants[0]
         self.set_variant(variants[0])
+        if "manual_color" in self.fields:
+            from .history_import import LUMP_SIZE
+            manual = (data.get("manual_color") or "").strip()
+            if variants[0].size != LUMP_SIZE:
+                manual = ""                     # اللون اليدوي للمقاس المجمّع بس
+            elif not manual:
+                self.add_error("manual_color", "اكتب اللون (الصنف ده مجمّع)")
+            self.instance.manual_color = data["manual_color"] = manual
         return data
 
     def set_variant(self, v):
@@ -211,7 +221,7 @@ class SaleItemInline(admin.TabularInline):
     model = SaleItem
     form = SaleItemForm
     formset = SaleItemFormSet
-    fields = ("model_code", "item_name", "color", "size", "category", "quantity", "unit_price")
+    fields = ("model_code", "item_name", "color", "size", "manual_color", "category", "quantity", "unit_price")
     extra = 1
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):

@@ -1,7 +1,9 @@
 from decimal import Decimal
 
+from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
 
 from .exports import xlsx_response
 from .models import (AuditLog, CashBox, CashEntry, CashTransfer, ClothingModel,
@@ -54,12 +56,59 @@ class ClothingModelAdmin(admin.ModelAdmin):
     actions = [_print_labels]
 
 
+def _can_set_stock(user):
+    """تعديل كمية المخزن يدوي: مدير الحسابات (صلاحية تطبيق الجرد)"""
+    return user.is_superuser or user.has_perm("trade.apply_stockcount")
+
+
+class VariantStockForm(forms.ModelForm):
+    set_quantity = forms.IntegerField(label="تعديل الكمية بالمخزن", required=False,
+                                      help_text="اكتب الكمية الصح (ينفع بالسالب). فاضي = من غير تغيير")
+    set_reason = forms.CharField(label="سبب التعديل", required=False, max_length=150)
+
+    class Meta:
+        model = Variant
+        fields = "__all__"
+
+    def clean(self):
+        data = super().clean()
+        new = data.get("set_quantity")
+        if new is not None and self.instance.pk and new != self.instance.quantity and not data.get("set_reason"):
+            self.add_error("set_reason", "اكتب سبب تعديل الكمية")
+        return data
+
+
 @admin.register(Variant)
 class VariantAdmin(admin.ModelAdmin):
     list_display = ("model", "size", "color", "barcode", "quantity", "avg_cost", "sale_price", "wholesale_price")
     list_filter = ("model",)
     readonly_fields = ("quantity", "avg_cost")
     search_fields = ("barcode", "model__code", "model__name", "size", "color")
+
+    def get_form(self, request, obj=None, **kwargs):
+        if obj is not None and _can_set_stock(request.user):
+            kwargs["form"] = VariantStockForm
+        return super().get_form(request, obj, **kwargs)
+
+    def get_fields(self, request, obj=None):
+        fields = [f for f in super().get_fields(request, obj) if f not in ("set_quantity", "set_reason")]
+        if obj is not None and _can_set_stock(request.user):
+            i = fields.index("quantity") + 1 if "quantity" in fields else len(fields)
+            fields[i:i] = ["set_quantity", "set_reason"]
+        return fields
+
+    @transaction.atomic
+    def save_model(self, request, obj, form, change):
+        new = form.cleaned_data.get("set_quantity") if hasattr(form, "cleaned_data") else None
+        if change and new is not None and _can_set_stock(request.user):
+            v = Variant.objects.select_for_update().get(pk=obj.pk)
+            if new != v.quantity:
+                from .notify import log_event
+                old = v.quantity
+                obj.quantity = new
+                log_event(f"📦 تعديل يدوي في المخزن: {v} من {old} لـ {new} ({new - old:+d})"
+                          f"\nالسبب: {form.cleaned_data.get('set_reason')}", user=request.user, audience="accountant")
+        super().save_model(request, obj, form, change)
 
 
 from . import return_admin as _ret  # noqa: E402

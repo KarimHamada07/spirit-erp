@@ -133,7 +133,19 @@
   }
   if (window.jQuery) window.jQuery(document).on("change", "#id_pay_method", filterBoxes);
   document.addEventListener("change", function (e) { if (e.target.id === "id_pay_method") filterBoxes(); });
-  function start() { all(true); lockSeller(); filterBoxes(); }
+  // خانة "اللون (يدوي)" بتظهر بس لما المقاس "مجمّع" (الكمية بتتخصم من رصيد المجمّع واللون بيتكتب باليد)
+  function manualColors() {
+    document.querySelectorAll("#items-group tbody tr").forEach(function (tr) {
+      var size = tr.querySelector(".si-size"), man = tr.querySelector(".si-manual");
+      if (!size || !man) return;
+      var lump = size.value === "مجمّع";
+      man.style.visibility = lump ? "visible" : "hidden";
+      man.required = lump;
+      if (!lump) man.value = "";
+    });
+  }
+  document.addEventListener("change", function (e) { if (e.target.closest && e.target.closest("#items-group")) setTimeout(manualColors, 0); });
+  function start() { all(true); lockSeller(); filterBoxes(); manualColors(); }
   if (window.jQuery) window.jQuery(function () { setTimeout(start, 50); }); else document.addEventListener("DOMContentLoaded", start);
 })();
 </script>
