@@ -801,3 +801,52 @@ class ModelSupplierLinkTests(SalesBase):
         self.assertEqual(ClothingModel.objects.get(pk=m.pk).supplier, b)                # بيتغير من التكويد
         self.assertIn(f'<option value="{b.pk}" selected>مصنع ب</option>',
                       self.boss.get(reverse("code_item_edit", args=[m.pk])).content.decode())
+
+
+class VariantStockEditTests(SalesBase):
+    def test_manual_stock_edit(self):
+        from trade.models import ActivityLog
+        url = reverse("admin:trade_variant_change", args=[self.v.pk])
+        page = self.boss.get(url).content.decode()
+        self.assertIn("تعديل الكمية بالمخزن", page)
+        self.assertNotIn("تعديل الكمية بالمخزن", self.sales.get(url).content.decode())   # السيلز لأ
+        data = {"model": self.v.model_id, "size": "L", "color": "أسود", "barcode": "", "sale_price": "500",
+                "wholesale_price": "400", "set_quantity": "42", "set_reason": ""}
+        r = self.boss.post(url, data)
+        self.assertEqual(r.status_code, 200)                                     # من غير سبب: مرفوض
+        self.assertEqual(Variant.objects.get(pk=self.v.pk).quantity, 50)
+        data["set_reason"] = "جرد يدوي"
+        r = self.boss.post(url, data)
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(Variant.objects.get(pk=self.v.pk).quantity, 42)
+        self.assertIn("من 50 لـ 42 (-8)", ActivityLog.objects.filter(audience="accountant").first().text)
+
+
+class LumpManualColorTests(SalesBase):
+    """الصنف المجمّع في فاتورة البيع: اللون بيتكتب باليد، والكمية بتتخصم من رصيد المجمّع"""
+
+    def test_manual_color_on_lump(self):
+        from trade.models import SaleInvoice
+        lump = Variant.objects.create(model=self.v.model, size="مجمّع", color="", sale_price=D("500"),
+                                      wholesale_price=D("400"))
+        Variant.objects.filter(pk=lump.pk).update(quantity=30)
+        url = reverse("admin:trade_saleinvoice_add")
+        base = {"customer": self.cust.pk, "seller": self.seller.pk, "channel": "retail", "date": timezone.localdate().isoformat(),
+                "pay_method": "credit", "pay_box": "", "discount": "0", "discount_percent": "", "notes": "", "delivery": "customer",
+                "items-TOTAL_FORMS": "1", "items-INITIAL_FORMS": "0", "items-MIN_NUM_FORMS": "0", "items-MAX_NUM_FORMS": "1000",
+                "items-0-model_code": "H-1", "items-0-color": "", "items-0-size": "مجمّع", "items-0-quantity": "4",
+                "items-0-unit_price": "500"}
+        r = self.boss.post(url, base)
+        self.assertContains(r, "اكتب اللون")                                        # من غير لون: مرفوض
+        r = self.boss.post(url, {**base, "items-0-manual_color": "زيتي"})
+        self.assertEqual(r.status_code, 302, r.content.decode()[:2000])
+        inv = SaleInvoice.objects.order_by("-id").first()
+        item = inv.items.get()
+        self.assertEqual((item.variant_id, item.manual_color, item.color_label), (lump.pk, "زيتي", "زيتي"))
+        inv.confirm()
+        self.assertEqual(Variant.objects.get(pk=lump.pk).quantity, 26)               # اتخصم من المجمّع
+        page = self.boss.get(reverse("sale_print", args=[inv.pk])).content.decode()
+        self.assertIn("زيتي", page)
+        # المقاس العادي: اللون اليدوي بيتشال
+        r = self.boss.post(url, {**base, "items-0-size": "L", "items-0-color": "أسود", "items-0-manual_color": "أحمر"})
+        self.assertEqual(SaleInvoice.objects.order_by("-id").first().items.get().manual_color, "")

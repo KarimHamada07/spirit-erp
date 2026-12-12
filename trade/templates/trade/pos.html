@@ -329,6 +329,15 @@
     }).join("") + '<option value="account"' + (selected === "account" ? " selected" : "") + ">من الحساب (آجل على العميل)</option>";
   }
 
+  // إعادة رسم جزء من الصفحة من غير ما تنط لفوق: الجزء بيفضل بطوله لحد ما الجديد يترسم، والصفحة بترجع مكانها
+  function setHTML(el, html) {
+    var y = window.scrollY, h = el.offsetHeight;
+    if (h) el.style.minHeight = h + "px";
+    el.innerHTML = html;
+    if (Math.abs(window.scrollY - y) > 1 && document.activeElement && el.contains(document.activeElement) === false
+        && y > 0 && window.scrollY < y) window.scrollTo(0, y);
+    requestAnimationFrame(function () { el.style.minHeight = ""; });
+  }
   function renderPayRows() {
     var html = "";
     payRows.forEach(function (r, i) {
@@ -337,7 +346,7 @@
         '<input type="number" min="0" step="0.01" class="form-control" data-pf="amount" value="' + r.amount + '">' +
         '<div class="input-group-append"><button type="button" class="btn btn-outline-danger" data-pdel="' + i + '">×</button></div></div>';
     });
-    elPayments.innerHTML = html;
+    setHTML(elPayments, html);
     updatePaySum();
   }
 
@@ -435,7 +444,7 @@
             esc(t) + " <small>" + v.qty + "</small></button>";
         }).join("") + "</div></div>";
     });
-    elProducts.innerHTML = html || '<div class="p-3 text-muted">لا توجد نتائج</div>';
+    setHTML(elProducts, html || '<div class="p-3 text-muted">لا توجد نتائج</div>');
   }
 
   function renderCart() {
@@ -472,7 +481,7 @@
         '<td id="line-' + id + '">' + money(c.qty * c.price) + "</td>" +
         '<td><button type="button" class="btn btn-sm btn-outline-danger" data-del="' + id + '">×</button></td></tr>';
     });
-    elBody.innerHTML = html;
+    setHTML(elBody, html);
     elEmpty.style.display = ids.length ? "none" : "block";
     updateTotals();
   }

@@ -322,7 +322,7 @@ def series_rows(items):
     from collections import Counter, OrderedDict
     groups = OrderedDict()
     for i in items:
-        groups.setdefault((i.variant.model_id, i.variant.color), []).append(i)
+        groups.setdefault((i.variant.model_id, i.color_label), []).append(i)
     rows, total_series = [], 0
     for (_mid, color), its in groups.items():
         m = its[0].variant.model
@@ -360,7 +360,7 @@ def _invoice_context(invoice):
         "code": i.variant.model.code,
         "name": i.variant.model.name,
         "size": i.variant.size,
-        "color": i.variant.color,
+        "color": i.color_label,
         "category": i.variant.model.get_category_display(),
         "qty": i.quantity,
         "price": i.unit_price,

@@ -551,6 +551,8 @@ class SaleItem(models.Model):
     unit_price = models.DecimalField("سعر البيع للقطعة", max_digits=12, decimal_places=2)
     unit_cost = models.DecimalField("التكلفة وقت البيع", max_digits=12, decimal_places=2,
                                     default=0, editable=False)
+    manual_color = models.CharField("اللون (يدوي)", max_length=30, blank=True,
+                                    help_text="للصنف اللي مقاسه \"مجمّع\": اللون بيتكتب باليد، والكمية بتتخصم من رصيد المجمّع")
 
     class Meta:
         verbose_name = "بند بيع"
@@ -558,6 +560,11 @@ class SaleItem(models.Model):
 
     def __str__(self):
         return f"{self.variant} × {self.quantity}"
+
+    @property
+    def color_label(self):
+        """اللون اللي بيظهر في الفاتورة: اليدوي لو اتكتب (صنف مجمّع)، وإلا لون الصنف"""
+        return self.manual_color or self.variant.color
 
 
 class Payment(models.Model):
