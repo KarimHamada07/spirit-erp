@@ -1,0 +1,53 @@
+{% load static %}<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ورقة جرد — {{ count.name }}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+  {% include "trade/_doc_style.html" %}
+  <style>
+    table.items thead { display: table-header-group; }   /* العناوين بتتكرر في كل صفحة */
+    table.items tr { break-inside: avoid; page-break-inside: avoid; }
+    table.items td.box { width: 22%; min-width: 70px; border: 1.5px solid #000; height: 26px; }
+    table.items td.no { width: 32px; color: #555; }
+    .filters { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; margin: 0 14px 10px; font-size: 14px; }
+    .filters input[type=text] { font-family: inherit; padding: 6px 10px; border: 1px solid #000; border-radius: 8px; }
+    .filters button { font-family: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid #000; background: #fff; cursor: pointer; }
+    .sign { display: flex; justify-content: space-between; margin-top: 28px; font-size: 13.5px; }
+    .sign div { width: 30%; border-top: 1px solid #000; padding-top: 4px; text-align: center; }
+  </style>
+</head>
+<body>
+  {% include "trade/_print_bar.html" with default_size="a4" print_kind="stockcount" %}
+  <form class="filters no-print" method="get">
+    <input type="text" name="q" value="{{ q }}" placeholder="كود أو اسم موديل (اختياري)">
+    <label><input type="checkbox" name="all" value="1" {% if show_all %}checked{% endif %}> كل الأصناف (حتى اللي رصيدها صفر)</label>
+    <button type="submit">عرض</button>
+    <a href="{% url 'stock_count_detail' count.pk %}">← رجوع للجرد</a>
+  </form>
+  <div class="sheet">
+    <div class="brand">
+      <img src="{% static 'trade/img/invoice_logo.png' %}" alt="" onerror="this.style.display='none'">
+      <div class="shop">{{ shop_name }}</div>
+      <div class="no">رقم الجرد<br><b style="font-size:16px;color:#000">#{{ count.pk }}</b></div>
+    </div>
+    <div class="doc-title"><span>ورقة جرد</span></div>
+    <div class="info">
+      <div>الجرد: <b>{{ count.name }}</b></div>
+      <div>تاريخ الطباعة: <b>{{ today|date:"d/m/Y" }}</b></div>
+      <div>عدد الأصناف: <b>{{ rows|length }}</b>{% if q %} — بحث: {{ q }}{% endif %}</div>
+      <div>المخزن: ............................ &nbsp; اللي عدّ: ............................</div>
+    </div>
+    <table class="items">
+      <thead><tr><th>#</th><th>كود الصنف</th><th>اسم الصنف</th><th>اللون</th><th>المقاس</th><th>العدد الفعلي</th></tr></thead>
+      <tbody>
+        {% for r in rows %}<tr><td class="no">{{ forloop.counter }}</td><td>{{ r.code }}</td><td>{{ r.name }}</td><td>{{ r.color|default:"—" }}</td><td>{{ r.size }}</td><td class="box"></td></tr>{% endfor %}
+        {# سطور فاضية لأصناف لقاها في المخزن ومش في الورقة #}
+        {% for i in blank %}<tr><td class="no"></td><td></td><td></td><td></td><td></td><td class="box"></td></tr>{% endfor %}
+      </tbody>
+    </table>
+    <div class="sign"><div>اللي عدّ</div><div>أمين المخزن</div><div>المراجع</div></div>
+  </div>
+</body>
+</html>

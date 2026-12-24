@@ -43,6 +43,7 @@ from trade.employee_views import (employee_detail, employee_statement_file, empl
 from trade.mission_views import (mission_approvals, mission_photo, mission_point, mission_request, mission_start,
                                  missions_report, my_missions)
 from trade.stock_count_views import (reorder, reorder_create, stock_count_action, stock_count_detail,
+                                     stock_count_print,
                                      stock_count_set, stock_counts)
 from trade.views import dashboard
 
@@ -122,6 +123,7 @@ urlpatterns = [
     path("production/cut/", cut_sheets, name="cut_sheets"),
     path("production/cut/<int:pk>/receive/", cut_receive, name="cut_receive"),
     path("stock-count/<int:pk>/", stock_count_detail, name="stock_count_detail"),
+    path("stock-count/<int:pk>/print/", stock_count_print, name="stock_count_print"),
     path("stock-count/<int:pk>/set/", stock_count_set, name="stock_count_set"),
     path("stock-count/<int:pk>/action/", stock_count_action, name="stock_count_action"),
     path("reorder/", reorder, name="reorder"),

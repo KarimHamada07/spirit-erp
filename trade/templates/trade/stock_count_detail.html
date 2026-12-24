@@ -26,6 +26,8 @@
 <div class="sc-tools">
   <input id="sc-search" type="search" class="form-control" placeholder="امسح باركود الموديل أو اكتب الاسم/الكود..." autofocus>
   <label class="d-flex align-items-center" style="gap:6px;margin:0"><input type="checkbox" id="sc-only"> المعدود بس</label>
+  <a class="btn btn-outline-dark d-flex align-items-center" style="gap:6px" target="_blank" href="{% url 'stock_count_print' count.pk %}"
+     data-tip="ورقة للطباعة بالأصناف من غير رصيد السيستم، وفيها خانة فاضية يكتب فيها مسئول المخزن العدد"><i class="fas fa-print"></i> طباعة ورقة الجرد</a>
 </div>
 <div class="table-responsive"><table class="table table-sm" id="sc-table">
   <thead><tr><th>الصنف</th><th>الكود</th>{% if not blind %}<th>في السيستم</th>{% endif %}<th>اتعد</th>{% if not blind %}<th>الفرق</th>{% endif %}</tr></thead><tbody></tbody></table></div>
