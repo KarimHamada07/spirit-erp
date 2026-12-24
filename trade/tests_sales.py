@@ -597,6 +597,17 @@ class DiscountAndLeaveTests(SalesBase):
         go("monthly", 6)
         self.assertEqual(LeaveRequest.objects.filter(kind="monthly").count(), 2)
 
+    def test_stock_count_print_sheet_has_no_system_qty(self):
+        from trade.models import StockCount
+        c = StockCount.objects.create(name="ج")
+        _wu, wh = login("store2", "موظف مخزن")
+        self.assertContains(wh.get(reverse("stock_count_detail", args=[c.pk])), "طباعة ورقة الجرد")
+        page = wh.get(reverse("stock_count_print", args=[c.pk])).content.decode()
+        self.assertIn(self.v.model.code, page)
+        self.assertIn("العدد الفعلي", page)
+        self.assertNotIn(">50<", page)                                                     # من غير رصيد السيستم
+        self.assertNotIn(self.v.model.code, wh.get(reverse("stock_count_print", args=[c.pk]), {"q": "مفيش"}).content.decode())
+
     def test_treasury_total_and_blind_count(self):
         from trade.models import StockCount
         self.assertContains(self.boss.get(reverse("treasury")), "إجمالي الخزن")

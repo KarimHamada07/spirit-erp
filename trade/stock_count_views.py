@@ -7,7 +7,7 @@ from decimal import Decimal
 from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -18,6 +18,7 @@ from .exports import xlsx_response
 from .models import (PurchaseInvoice, PurchaseItem, SaleItem, StockCount, StockCountLine, Supplier,
                      Variant)
 from .notify import fmt, log_event
+from .pos_views import SHOP_NAME
 
 
 def _need(request, perm):
@@ -58,6 +59,25 @@ def stock_count_detail(request, pk):
         "can_apply": request.user.has_perm("trade.apply_stockcount"),
         "can_delete": c.status != StockCount.APPLIED and request.user.has_perm("trade.delete_stockcount"),
         "applied_lines": _applied(c)})
+
+
+@staff_member_required
+def stock_count_print(request, pk):
+    """ورقة جرد للطباعة لمسئول المخزن: الأصناف من غير رصيد السيستم + خانة فاضية يكتب فيها العدد"""
+    _need(request, "trade.view_stockcount")
+    c = get_object_or_404(StockCount, pk=pk)
+    qs = Variant.objects.filter(model__is_active=True).select_related("model").order_by("model__code", "model__name",
+                                                                                         "color", "size")
+    show_all = request.GET.get("all") == "1"
+    if not show_all:   # الافتراضي: الأصناف اللي ليها رصيد بس (عشان الورق مايبقاش كتير)
+        qs = qs.filter(quantity__gt=0)
+    q = request.GET.get("q", "").strip()
+    if q:
+        qs = qs.filter(Q(model__code__icontains=q) | Q(model__name__icontains=q))
+    rows = [{"code": v.model.code, "name": v.model.name, "color": v.color, "size": v.size} for v in qs]
+    return render(request, "trade/stock_count_print.html", {
+        "count": c, "rows": rows, "show_all": show_all, "q": q, "blank": range(10),
+        "shop_name": SHOP_NAME, "today": timezone.localdate()})
 
 
 def _applied(c):
