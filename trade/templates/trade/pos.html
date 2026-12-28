@@ -382,7 +382,10 @@
   elPayments.addEventListener("change", function (e) {
     var row = e.target.closest("[data-row]");
     if (!row) return;
-    payRows[parseInt(row.getAttribute("data-row"), 10)].box = e.target.value;
+    // "change" بيطلع من خانة المبلغ كمان: الخزنة بتتغير من الاختيار بس (وإلا المبلغ كان بيتحط مكان الخزنة)
+    var r = payRows[parseInt(row.getAttribute("data-row"), 10)];
+    if (e.target.getAttribute("data-pf") === "box") r.box = e.target.value;
+    else if (e.target.getAttribute("data-pf") === "amount") { r.amount = e.target.value; r.touched = true; }
     updatePaySum();
   });
   elPayments.addEventListener("click", function (e) {
