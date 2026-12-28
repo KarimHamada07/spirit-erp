@@ -27,9 +27,19 @@
     </div></a>
     {% endfor %}
     <div class="due">
-      <div>مستحق من شركة الشحن (لسه ما اتحصلش)</div>
+      <div>🚚 رصيد شركة الشحن (لسه ما اتحصلش)</div>
       <div class="bal">{{ shipping_due|floatformat:2|intcomma }}</div>
+      {% if shipping_pending %}<div class="ship-list">
+        {% for r in shipping_pending %}<a href="{% url 'admin:trade_saleinvoice_change' r.invoice.pk %}" data-tip="افتح الفاتورة واضغط تم التحصيل">
+          <span>#{{ r.invoice.pk }} — {{ r.invoice.customer|default:"عميل نقدي" }} <small>{{ r.invoice.date|date:"d/m" }}</small></span><b>{{ r.amount|floatformat:2|intcomma }}</b></a>{% endfor %}
+      </div>{% endif %}
     </div>
+    <style>
+      .ship-list { margin-top: 8px; display: grid; gap: 4px; }
+      .ship-list a { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: inherit; text-decoration: none;
+        padding: 4px 8px; border-radius: 8px; background: rgba(0,0,0,.04); }
+      .ship-list a:hover { background: rgba(254,0,0,.08); }
+    </style>
     <div class="mb-3">
       <a href="{% url 'daily_close' %}" class="btn btn-outline-primary btn-block">تقفيل اليوم</a>
       <a href="{% url 'commissions' %}" class="btn btn-outline-primary btn-block mt-2">العمولات</a>

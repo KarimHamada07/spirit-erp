@@ -5,12 +5,28 @@
 {{ discount_notes|json_script:"discount-notes" }}
 {{ item_data|json_script:"item-data" }}
 <script src="{% static 'trade/js/item_rows.js' %}"></script>
+<script src="{% static 'trade/js/pay_split.js' %}"></script>
+<style>
+  div.pay-split { margin: 6px 0 14px; max-width: 560px; }
+  div.pay-split .ps-t { font-weight: 800; display: block; margin-bottom: 4px; }
+  div.pay-split .ps-tb td { padding: 3px; border: 0; }
+  div.pay-split .ps-box { min-width: 170px; }
+  div.pay-split .ps-sum { font-size: 13px; color: var(--erp-muted,#777); margin-top: 6px; }
+  .form-group.field-refund_split { display: none !important; }
+</style>
 <script>
 (function () {
   var DATA = JSON.parse(document.getElementById("item-data").textContent);
   function inv() { var s = document.getElementById("id_invoice"); return s ? s.value : ""; }
-  var rows = ItemRows({models: function () { return DATA.items[inv()] || {}; }, priceInput: false,
-                       stockLabel: "ينفع يرجع: "});
+  function cust() { var s = document.getElementById("id_customer"); return s ? s.value : ""; }
+  // فاتورة متختارة = أصنافها، ومن غير فاتورة = كل أصناف العميل من كل فواتيره (الفاتورة بتتحدد لوحدها وقت الحفظ)
+  var rows = ItemRows({models: function () { return inv() ? (DATA.items[inv()] || {}) : ((DATA.customers || {})[cust()] || {}); },
+                       priceInput: false, stockLabel: "ينفع يرجع: "});
+  // رد الفلوس بأكتر من طريقة (اختياري)
+  var hid = document.getElementById("id_refund_split"), rb = document.getElementById("id_refund_box");
+  if (hid && rb && window.PaySplit) PaySplit({hidden: hid, anchor: rb.closest(".form-group") || rb.parentNode,
+    names: DATA.box_names, title: "رد الفلوس بأكتر من طريقة (اختياري)",
+    note: "لو كتبت هنا مش محتاج تختار خزنة فوق. اللي يفضل من قيمة المرتجع بيتخصم من حساب العميل (للفواتير الآجل)"});
   // العميل ← فواتيره بس
   var invOpts = null;
   function filterInvoices() {
@@ -34,7 +50,7 @@
     rows.refresh();
   }
   if (window.jQuery) {
-    window.jQuery(document).on("change", "#id_customer", filterInvoices);
+    window.jQuery(document).on("change", "#id_customer", function () { filterInvoices(); rows.refresh(); });
     window.jQuery(document).on("change", "#id_invoice", onInvoice);
     window.jQuery(function () { setTimeout(filterInvoices, 80); });
   }

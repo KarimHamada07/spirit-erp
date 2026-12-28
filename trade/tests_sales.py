@@ -962,3 +962,65 @@ class PaymentOptionsTests(SalesBase):
         inv.confirm()
         self.assertEqual((self.box.balance, wallet.balance), (D("-1000"), D("-500")))
         self.assertEqual(s.balance, D("500"))                                      # 2000 - 1500 مدفوع
+
+
+class ReturnExpenseShippingTests(SalesBase):
+    """مرتجع العميل من غير فاتورة/خصم + رد الفلوس بأكتر من طريقة، المصروف بالعهدة، ورصيد شركة الشحن"""
+
+    def ret_post(self, **extra):
+        data = {"customer": self.cust.pk, "invoice": "", "date": timezone.localdate().isoformat(), "reason": "",
+                "refund_mode": "box", "refund_box": "", "delivery": "customer", "notes": "", "discount": "",
+                "refund_split": "", "items-TOTAL_FORMS": "1", "items-INITIAL_FORMS": "0", "items-MIN_NUM_FORMS": "0",
+                "items-MAX_NUM_FORMS": "1000", "items-0-model_code": "H-1", "items-0-color": "أسود",
+                "items-0-size": "L", "items-0-quantity": "1", **extra}
+        return self.boss.post(reverse("admin:trade_salereturn_add"), data)
+
+    def test_return_without_invoice_and_split_refund(self):
+        from datetime import timedelta
+        from trade.models import SaleReturn
+        self.sell(self.boss, 2, [{"box": self.box.pk, "amount": 1000}])
+        inv = SaleInvoice.objects.get()
+        SaleInvoice.objects.filter(pk=inv.pk).update(date=timezone.localdate() - timedelta(days=900))   # فاتورة قديمة
+        page = self.boss.get(reverse("admin:trade_salereturn_add")).content.decode()
+        data = json.loads(page.split('id="item-data" type="application/json">')[1].split("</script>")[0])
+        self.assertIn("H-1", data["customers"][str(self.cust.pk)])                  # بتظهر حتى لو قديمة
+        insta = CashBox.objects.filter(method="instapay", is_active=True).first()
+        split = json.dumps([{"box": self.box.pk, "amount": 300}, {"box": insta.pk, "amount": 200}])
+        r = self.ret_post(refund_split=split)
+        self.assertEqual(r.status_code, 302, r.content.decode()[:3000])
+        ret = SaleReturn.objects.get()
+        self.assertEqual((ret.invoice_id, ret.discount, len(ret.refund_plan)), (inv.pk, D("0"), 2))
+        ret.confirm()
+        self.assertEqual((self.box.balance, insta.balance), (D("700"), D("-200")))
+        # من غير عميل ولا فاتورة: مرفوض
+        r = self.ret_post(customer="")
+        self.assertContains(r, "اختار العميل")
+
+    def test_expense_with_box_name_description(self):
+        from trade.models import Expense
+        before = self.box.balance
+        self.boss.post(reverse("quick_expense"), {"title": "كهربا", "amount": "150", "date": timezone.localdate().isoformat(),
+                                                  "name": "أحمد", "box": self.box.pk, "description": "فاتورة شهر 12"})
+        e = Expense.objects.get()
+        self.assertEqual((e.name, e.box_id, e.description), ("أحمد", self.box.pk, "فاتورة شهر 12"))
+        self.assertEqual(self.box.balance, before - D("150"))
+        e.amount = D("100")
+        e.save()
+        self.assertEqual(self.box.balance, before - D("100"))                       # التعديل بيتحدث مش بيتكرر
+        e.delete()
+        self.assertEqual(self.box.balance, before)
+        self.assertEqual(self.boss.get(reverse("admin:trade_expense_add")).status_code, 200)
+
+    def test_shipping_balance_in_treasury_and_nightly(self):
+        from trade.management.commands.nightly import summary
+        from trade.treasury import record_sale_payments
+        ship = CashBox.objects.get(method="shipping")
+        self.sell(self.boss, 1, [{"box": self.box.pk, "amount": 500}])
+        inv = SaleInvoice.objects.get()
+        inv.payment_plan = [{"box": ship.pk, "name": ship.name, "amount": "500", "shipping": True}]
+        inv.save()
+        record_sale_payments(inv, [(ship, D("500"))])
+        page = self.boss.get(reverse("treasury")).content.decode()
+        self.assertIn("رصيد شركة الشحن", page)
+        self.assertIn(f"#{inv.pk}", page)
+        self.assertIn("رصيد شركة الشحن: 500", summary(timezone.localdate()))

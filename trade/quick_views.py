@@ -56,7 +56,11 @@ def quick_expense(request):
         elif amount <= 0:
             messages.error(request, "اكتب مبلغ صحيح أكبر من صفر")
         else:
-            Expense.objects.create(title=title, amount=amount, date=day)
+            box = CashBox.objects.filter(pk=request.POST.get("box") or 0, is_active=True).exclude(
+                method="shipping").first()
+            Expense.objects.create(title=title, amount=amount, date=day, box=box,
+                                   name=request.POST.get("name", "").strip()[:120],
+                                   description=request.POST.get("description", "").strip()[:2000])
             messages.success(request, f"اتسجل مصروف {title}: {amount:,.2f}")
             return redirect("quick_expense")
     recent_titles = list(dict.fromkeys(
@@ -67,7 +71,10 @@ def quick_expense(request):
         **admin.site.each_context(request),
         "title": "تسجيل مصروف",
         "recent_titles": recent_titles,
-        "recent": Expense.objects.order_by("-date", "-id")[:8],
+        "recent": Expense.objects.select_related("box").order_by("-date", "-id")[:8],
+        "boxes": CashBox.objects.filter(is_active=True).exclude(method="shipping"),
+        "recent_names": list(dict.fromkeys(Expense.objects.exclude(name="").order_by("-id")
+                                           .values_list("name", flat=True)[:200]))[:20],
         "today": today.isoformat(),
     }
     return render(request, "trade/quick_expense.html", context)

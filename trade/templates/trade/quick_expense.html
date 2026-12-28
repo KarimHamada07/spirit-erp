@@ -26,13 +26,23 @@
     <div class="col-5 mb-3"><label for="qe-date">التاريخ</label>
       <input id="qe-date" type="date" name="date" value="{{ today }}" class="form-control"></div>
   </div>
-  <button class="btn btn-primary btn-lg btn-block" data-tip="يسجل المصروف ويتخصم من صافي الربح">سجّل المصروف</button>
+  <div class="row">
+    <div class="col-md-6 mb-3"><label for="qe-name">الاسم</label>
+      <input id="qe-name" name="name" maxlength="120" class="form-control" placeholder="اللي صرف أو اللي اتصرفله" list="qe-names">
+      <datalist id="qe-names">{% for n in recent_names %}<option value="{{ n }}">{% endfor %}</datalist></div>
+    <div class="col-md-6 mb-3"><label for="qe-box">العهدة</label>
+      <select id="qe-box" name="box" class="form-control"><option value="">— من غير خزنة —</option>
+        {% for b in boxes %}<option value="{{ b.pk }}">{{ b.name }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="mb-3"><label for="qe-desc">البيان</label>
+    <textarea id="qe-desc" name="description" class="form-control" style="height:80px" placeholder="تفاصيل المصروف (اختياري)"></textarea></div>
+  <button class="btn btn-primary btn-lg btn-block" data-tip="يسجل المصروف ويتخصم من صافي الربح، ولو اخترت عهدة بيتخصم من الخزنة دي">سجّل المصروف</button>
   {% if perms.trade.view_expense %}<a href="{% url 'admin:trade_expense_changelist' %}" class="d-block text-center mt-3">كل المصروفات</a>{% endif %}
 </form>
 {% if recent and perms.trade.view_expense %}
 <div class="card" style="max-width:560px"><div class="card-header"><h3 class="card-title">آخر المصروفات</h3></div>
   <div class="card-body p-0"><table class="table table-sm mb-0">
-    {% for e in recent %}<tr><td>{{ e.date|date:"d/m" }}</td><td>{{ e.title }}</td><td class="text-left"><b>{{ e.amount|floatformat:2 }}</b></td></tr>{% endfor %}
+    {% for e in recent %}<tr><td>{{ e.date|date:"d/m" }}</td><td>{{ e.title }}{% if e.description %}<div class="text-muted small">{{ e.description|truncatechars:60 }}</div>{% endif %}</td><td>{{ e.name }}</td><td>{{ e.box|default:"" }}</td><td class="text-left"><b>{{ e.amount|floatformat:2 }}</b></td></tr>{% endfor %}
   </table></div></div>
 {% endif %}
 <script>

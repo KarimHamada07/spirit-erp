@@ -787,6 +787,10 @@ class Expense(models.Model):
     title = models.CharField("البند", max_length=150)
     amount = models.DecimalField("المبلغ", max_digits=12, decimal_places=2)
     date = models.DateField("التاريخ")
+    name = models.CharField("الاسم", max_length=120, blank=True, help_text="اللي صرف أو اللي اتصرفله")
+    box = models.ForeignKey("CashBox", on_delete=models.PROTECT, null=True, blank=True, related_name="expenses",
+                            verbose_name="العهدة", help_text="الخزنة اللي الفلوس خرجت منها (بتتخصم منها). فاضي = من غير خزنة")
+    description = models.TextField("البيان", blank=True)
     custody_clearance = models.OneToOneField(
         "CustodyClearance", on_delete=models.PROTECT, null=True, blank=True, editable=False,
         related_name="expense", verbose_name="من تصفية عهدة",
@@ -798,6 +802,15 @@ class Expense(models.Model):
 
     def __str__(self):
         return f"{self.title} - {self.amount}"
+
+    def save(self, *args, **kwargs):
+        """المصروف اللي ليه عهدة بيخرج من الخزنة دي (حركة واحدة بتتحدث مع أي تعديل)"""
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            self.cash_entries.all().delete()
+            if self.box_id and self.amount:
+                CashEntry.post(self.box, -self.amount, "expense", f"مصروف: {self.title}"[:200], date=self.date,
+                               expense=self)
 
 
 class ActivityLog(models.Model):
@@ -976,7 +989,7 @@ class CashEntry(models.Model):
              ("supplier_payment", "سداد مورد"), ("refund", "استرداد مرتجع عميل"),
              ("online", "تحصيل أونلاين"), ("online_return", "مرتجع أونلاين"),
              ("transfer", "تحويل بين الخزن"), ("adjust", "رصيد افتتاحي / تسوية"),
-             ("salary", "مرتبات وسلف"), ("supplier_refund", "استرداد من مورد")]
+             ("salary", "مرتبات وسلف"), ("supplier_refund", "استرداد من مورد"), ("expense", "مصروف")]
 
     box = models.ForeignKey(CashBox, on_delete=models.PROTECT, related_name="entries",
                             verbose_name="الخزنة")
@@ -994,6 +1007,8 @@ class CashEntry(models.Model):
                                      blank=True, related_name="cash_entries", verbose_name="الأوردر الأونلاين")
     transfer = models.ForeignKey("CashTransfer", on_delete=models.CASCADE, null=True,
                                  blank=True, related_name="entries", verbose_name="التحويل")
+    expense = models.ForeignKey(Expense, on_delete=models.CASCADE, null=True, blank=True,
+                                related_name="cash_entries", verbose_name="المصروف")
     created_at = models.DateTimeField("وقت التسجيل", auto_now_add=True)
 
     class Meta:
@@ -1196,7 +1211,16 @@ class SaleReturn(models.Model):
             raise ValidationError("الفاتورة الأصلية لازم تكون مؤكدة")
         if not self.items.exists():
             raise ValidationError("المرتجع بدون أصناف")
-        if refunds is None and account is None:
+        draft = [p for p in (self.refund_plan or []) if p.get("box") not in (None, "account")]
+        if refunds is None and account is None and draft:
+            # رد الفلوس بأكتر من طريقة (من لوحة الإدارة): الخزن بمبالغها، والباقي من الحساب (للآجل)
+            refunds = []
+            for p in draft:
+                box = CashBox.objects.filter(pk=p["box"]).first()
+                if box is None:
+                    raise ValidationError("خزنة رد الفلوس مش موجودة")
+                refunds.append((box, Decimal(str(p.get("amount") or "0"))))
+        elif refunds is None and account is None:
             if self.refund_mode == "account":
                 refunds, account = [], None          # الحساب كله (بيتحسب تحت)
             else:

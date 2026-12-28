@@ -34,5 +34,5 @@
     {% empty %}<tr><td colspan="4" class="text-muted">—</td></tr>{% endfor %}
     </tbody></table></div></div>
 
-<div class="alert alert-warning">مستحق من شركة الشحن لسه: <b>{{ report.shipping_outstanding|floatformat:2|intcomma }}</b></div>
+<div class="alert alert-warning">🚚 رصيد شركة الشحن (لسه ما اتحصلش): <b>{{ report.shipping_outstanding|floatformat:2|intcomma }}</b></div>
 {% endblock %}

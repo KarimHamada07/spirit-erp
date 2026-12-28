@@ -27,9 +27,14 @@ def summary(day):
              f"🧾 المبيعات: {fmt(s['revenue'])} — {s['invoices']} فاتورة، {s['pieces']} قطعة",
              f"💰 الربح: {fmt(s['profit'])}" + (f" — المصروفات {fmt(expenses)} — الصافي {fmt(s['profit'] - expenses)}"
                                                 if expenses else "")]
-    boxes = [(b.name, b.balance) for b in CashBox.objects.filter(is_active=True) if b.balance]
+    boxes = [(b.name, b.balance) for b in CashBox.objects.filter(is_active=True).exclude(method="shipping")
+             if b.balance]
     if boxes:
         lines.append("🏦 الخزن: " + "، ".join(f"{n} {fmt(v)}" for n, v in boxes))
+    from trade.treasury import shipping_outstanding, shipping_pending
+    ship, pend = shipping_outstanding(), shipping_pending()
+    if ship or pend:
+        lines.append(f"🚚 رصيد شركة الشحن: {fmt(ship)}" + (f" — {len(pend)} فاتورة لسه ما اتحصّلتش" if pend else ""))
     low = Variant.objects.filter(model__is_active=True, quantity__lte=F("model__low_stock_level")).count()
     if low:
         lines.append(f"📦 {low} صنف قرب يخلص أو خلص")
