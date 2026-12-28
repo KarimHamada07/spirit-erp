@@ -84,14 +84,16 @@
     var floor = floorOf(v);
     price.min = floor;
     hint(price, "si-floor").textContent = "أقل سعر: " + floor.toFixed(2);
-    if (!init || !price.value) { if (!price.value || parseFloat(price.value) < floor || !init) price.value = floor.toFixed(2); }
+    // صنف جديد = سعره المكوّد. "keep" (تغيير القناة/الكمية): السعر اللي اتكتب بيفضل، إلا لو فاضي أو أقل من الحد
+    if (init === "keep") { if (!price.value || parseFloat(price.value) < floor) price.value = floor.toFixed(2); }
+    else if (!init || !price.value) { if (!price.value || parseFloat(price.value) < floor || !init) price.value = floor.toFixed(2); }
   }
   function all(init) { document.querySelectorAll("#items-group tr.form-row, #items-group tbody tr").forEach(function (tr) { row(tr, init); }); }
   document.addEventListener("change", function (e) {
     var tr = e.target.closest && e.target.closest("#items-group tr");
     if (tr && /si-code|si-color|si-size/.test(e.target.className)) row(tr, false);
     if (tr && /si-qty/.test(e.target.className)) row(tr, true);
-    if (e.target.id === "id_channel") all(false);
+    if (e.target.id === "id_channel") all("keep");
   });
   document.addEventListener("input", function (e) { if (/si-qty/.test(e.target.className)) row(e.target.closest("tr"), true); });
   // jQuery/select2: الكود ممكن يكون select2

@@ -587,7 +587,7 @@
       var b = bundles[bkey], f0 = e.target.getAttribute("data-f");
       if (f0 === "bprice") {
         var pv = Math.max(0, parseFloat(e.target.value) || 0);
-        bundleItems(b).forEach(function (c) { if (!lockedPrice(c)) c.price = pv; });
+        bundleItems(b).forEach(function (c) { if (!lockedPrice(c)) { c.price = pv; c.manual = true; } });
         updateTotals();
       }
       return;
@@ -600,6 +600,7 @@
       c.qty = val;
     } else if (!lockedPrice(c)) {
       c.price = Math.max(0, val);
+      c.manual = true;          // سعر اتكتب باليد: مايتغيرش لما تختار العميل أو نوع البيع بعدين
     }
     updateTotals();
   });
@@ -799,6 +800,9 @@
       if (v) c.listPrice = chanPrice(v);
       var known = custPrices.hasOwnProperty(id);
       c.locked = known;
+      // السعر اللي اتكتب باليد بيفضل (ولو العميل اشترى الصنف قبل كده: بس لو ليك صلاحية تغيير سعر العميل)،
+      // وإلا سعر العميل السابق، وإلا سعر الصنف حسب نوع البيع
+      if (c.manual && (!known || canChangePrice)) return;
       c.price = known ? custPrices[id] : c.listPrice;
     });
     renderCart();
