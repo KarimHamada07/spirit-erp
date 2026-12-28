@@ -301,6 +301,8 @@ class PurchaseInvoice(models.Model):
     received_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                     related_name="+", editable=False, verbose_name="استلمها")
     received_at = models.DateTimeField("وقت الاستلام", null=True, blank=True, editable=False)
+    # طرق السداد للمورد (كاش + محفظة + ...): [{"box": id, "name": ..., "amount": "..."}] بتتسجل سداد وقت التأكيد
+    payment_plan = models.JSONField("طرق السداد", default=list, blank=True, editable=False)
 
     class Meta:
         verbose_name = "فاتورة توريد"
@@ -335,6 +337,14 @@ class PurchaseInvoice(models.Model):
                 StockLevel.add(self.warehouse, item.variant_id, item.quantity)
         ClothingModel.objects.filter(variants__purchaseitem__invoice=self, supplier__isnull=True).update(
             supplier=self.supplier_id)                         # الصنف بيتربط بمورده
+        if self.payment_plan:                                  # السداد اللي اتكتب في الفاتورة بيخرج من الخزن
+            from .treasury import record_supplier_payment
+            for p in self.payment_plan:
+                box = CashBox.objects.filter(pk=p.get("box") or 0).first()
+                if box is None:
+                    raise ValidationError("خزنة السداد مش موجودة")
+                record_supplier_payment(self.supplier, box, Decimal(str(p.get("amount") or "0")), self.date,
+                                        notes=f"سداد فاتورة توريد #{self.pk}")
         self.is_confirmed = True
         self.save()
 
@@ -527,7 +537,8 @@ def cancel_sale_invoice(invoice, user=None, reason=""):
                 v.add_stock(item.quantity, item.unit_cost)
                 v.save()
                 StockLevel.add(shop, item.variant_id, item.quantity)
-            for e in CashEntry.objects.filter(invoice=inv, kind__in=["sale", "payment"]).select_related("box"):
+            # "transfer" = تحصيل شحن بمقابل (من عهدة الشحن للخزنة): بيتعكس هو كمان فالفلوس بتتسحب من الخزنة اللي استلمت
+            for e in CashEntry.objects.filter(invoice=inv, kind__in=["sale", "payment", "transfer"]).select_related("box"):
                 CashEntry.post(e.box, -e.amount, e.kind, f"إلغاء فاتورة بيع #{inv.pk}", invoice=inv,
                                customer=inv.customer)
             inv.payments.all().delete()

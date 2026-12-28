@@ -2,23 +2,29 @@
 
 - البنود: كود الصنف ← الاسم والتصنيف بيظهروا لوحدهم، واللون والمقاس اختيار، والكمية مش أكتر من الرصيد
   (بيظهر تحتها)، والسعر بيتحط لوحده من سعر البيع (قطاعي/جملة حسب القناة) وينفع يزيد بس، ما ينفعش يقل.
-- البائع بيتاخد من العميل المكوّد عليه وما يتغيرش. لو العميل مالوش بائع (أو نقدي) تختاره.
+- البائع بيتاخد من العميل المكوّد عليه (مدير الحسابات بصلاحية change_customer_seller يقدر يغيّره). لو العميل مالوش بائع تختاره.
 - ربحية الفاتورة بتظهر لمدير الحسابات بس (صلاحية approve_saleinvoice).
 - من غير أيقونات (قلم، +، x، عين) جنب الاختيارات.
 """
-from decimal import Decimal
+import json
+from decimal import Decimal, InvalidOperation
 
 from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 from django.forms.models import BaseInlineFormSet
+from django.urls import reverse
+from django.utils.html import format_html, format_html_join
 
 from .exports import xlsx_response
 from .models import CashBox, ClothingModel, Customer, SaleInvoice, SaleItem, Variant
 
 # نوع الفاتورة (طريقة السداد) ← نوع الخزنة. "تسوية" = من رصيد العميل في الشركة (بيتخصم من حسابه)
 PAY_METHODS = [("cash", "نقدي"), ("wallet", "محفظة"), ("instapay", "إنستاباي"), ("bank", "تحويل بنكي"),
+               ("shipping", "شحن بمقابل (عهدة على شركة الشحن)"), ("split", "أكتر من طريقة (كاش + تحويل + ...)"),
                ("credit", "آجل"), ("settle", "تسوية (من رصيد العميل)")]
+SPLIT = "split"
+BOX_METHODS = ["cash", "wallet", "instapay", "bank", "shipping"]     # أنواع الخزن اللي بتتختار كعهدة
 # آجل وتسوية الاتنين على حساب العميل ومن غير عهدة: الآجل = عليه يدفعه بعدين، والتسوية = من رصيد ليه عندنا
 ACCOUNT_METHODS = {"credit": "آجل", "settle": "تسوية من رصيد العميل"}
 SETTLE = "settle"
@@ -27,6 +33,9 @@ SETTLE = "settle"
 def plan_choice(inv):
     """(نوع الفاتورة، الخزنة) من طرق السداد المتسجلة على الفاتورة"""
     plan = inv.payment_plan or []
+    boxes = [p for p in plan if p.get("box") != "account"]
+    if len(boxes) > 1 or (boxes and len(plan) > len(boxes)):
+        return SPLIT, None
     if plan and plan[0].get("box") == "account":
         return ("credit" if plan[0].get("name") == "آجل" else SETTLE), None
     if plan:
@@ -237,18 +246,24 @@ class SaleInvoiceForm(forms.ModelForm):
     pay_box = forms.ModelChoiceField(
         label="العهدة", required=False, queryset=CashBox.objects.none(), empty_label="— اختار العهدة —",
         help_text="الفلوس هتتسجل في الخزنة دي وقت التأكيد. مش بتظهر في الفاتورة المطبوعة")
+    # "أكتر من طريقة": سطور [{"box": id, "amount": "..."}] بتتكتب من الجافاسكربت
+    pay_split = forms.CharField(label="طرق الدفع", required=False, widget=forms.HiddenInput)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if "discount" in self.fields:
             self.fields["discount"].required = False      # فاضي = صفر (من غير نجمة)
         self.fields["pay_box"].queryset = CashBox.objects.filter(
-            is_active=True, method__in=[m for m, _ in PAY_METHODS]).order_by("method", "id")
+            is_active=True, method__in=BOX_METHODS).order_by("method", "id")
         if self.instance.pk:
             method, box = plan_choice(self.instance)
             self.initial.setdefault("pay_method", method)
             if box:
                 self.initial.setdefault("pay_box", box.pk)
+            if method == SPLIT:
+                self.initial.setdefault("pay_split", json.dumps(
+                    [{"box": p["box"], "amount": p["amount"]} for p in self.instance.payment_plan
+                     if p.get("box") != "account"]))
 
     def clean_discount(self):
         return self.cleaned_data.get("discount") or Decimal("0")
@@ -256,8 +271,9 @@ class SaleInvoiceForm(forms.ModelForm):
     def clean(self):
         data = super().clean()
         customer = data.get("customer")
-        if customer and customer.seller_id:
-            data["seller"] = customer.seller                # البائع المكوّد على العميل
+        user = getattr(self, "request_user", None)
+        if customer and customer.seller_id and not (data.get("seller") and can_change_seller(user)):
+            data["seller"] = customer.seller                # البائع المكوّد على العميل (مدير الحسابات يقدر يغيّره)
         if self.instance.pk and self.instance.is_confirmed:
             return data
         method, box = data.get("pay_method"), data.get("pay_box")
@@ -269,6 +285,12 @@ class SaleInvoiceForm(forms.ModelForm):
                 self.add_error("pay_method", f"{customer.name} عميل نقدي ومينفعش يتسجل عليه آجل")
             data["pay_box"] = None
             self.instance.payment_type = "credit"
+        elif method == SPLIT:
+            data["pay_box"] = None
+            self.instance._split = lines = self._split_lines(data.get("pay_split"))
+            if not lines:
+                self.add_error("pay_method", "اكتب طرق الدفع والمبلغ لكل طريقة")
+            self.instance.payment_type = "cash"
         elif method:
             if box is None:
                 self.add_error("pay_box", "اختار العهدة اللي الفلوس هتدخلها")
@@ -276,6 +298,41 @@ class SaleInvoiceForm(forms.ModelForm):
                 self.add_error("pay_box", f"{box.name} مش {dict(PAY_METHODS)[method]}")
             self.instance.payment_type = "cash"
         return data
+
+
+    def _split_lines(self, raw):
+        """سطور "أكتر من طريقة" بعد التحقق: [(خزنة، مبلغ)]"""
+        try:
+            rows = json.loads(raw or "[]")
+        except ValueError:
+            rows = []
+        lines = []
+        for r in rows if isinstance(rows, list) else []:
+            try:
+                amount = Decimal(str(r.get("amount") or "0"))
+            except (InvalidOperation, AttributeError):
+                amount = Decimal("0")
+            if amount <= 0:
+                continue
+            box = CashBox.objects.filter(pk=r.get("box") or 0, is_active=True,
+                                         method__in=BOX_METHODS).first()
+            if box is None:
+                self.add_error("pay_method", "اختار العهدة لكل طريقة دفع")
+                continue
+            lines.append((box, amount))
+        return lines
+
+
+def can_change_seller(user):
+    return bool(user and user.has_perm("trade.change_customer_seller"))
+
+
+def shipping_line(inv):
+    """سطر شركة الشحن في طرق السداد (شحن بمقابل) لو موجود"""
+    for p in inv.payment_plan or []:
+        if p.get("box") not in (None, "account") and p.get("shipping"):
+            return p
+    return None
 
 
 def _export_sales(modeladmin, request, queryset):
@@ -323,7 +380,10 @@ def confirm_sales(modeladmin, request, queryset):
                     box = CashBox.objects.filter(pk=p.get("box")).first()
                     if box is None:
                         raise ValidationError("خزنة العهدة مش موجودة")
-                    allocations.append((box, inv.total))      # بصافي الفاتورة وقت التأكيد
+                    # سطر واحد = بصافي الفاتورة وقت التأكيد، وأكتر من طريقة = بمبلغ كل طريقة
+                    single = len([x for x in inv.payment_plan if x.get("box") != "account"]) == 1 \
+                        and inv.payment_type == "cash"
+                    allocations.append((box, inv.total if single else Decimal(str(p.get("amount") or "0"))))
                 if allocations or inv.payment_plan:
                     record_sale_payments(inv, allocations)
             where = "، ".join(b.name for b, _a in allocations) or "حساب العميل"
@@ -418,9 +478,32 @@ def make_admin(confirm_action):
             pct = f" ({profit * 100 / total:.1f}%)" if total else ""
             return f"{profit:,.2f}{pct}" + ("" if obj.is_confirmed else " — تقديري لحد ما الفاتورة تتأكد")
 
+        @admin.display(description="تحصيل الشحن")
+        def shipping_status(self, obj):
+            line = shipping_line(obj) if obj else None
+            if not line:
+                return "—"
+            if line.get("collected"):
+                c = line["collected"]
+                return format_html("✓ اتحصّلت من شركة الشحن في <b>{}</b> يوم {}", c.get("name", ""), c.get("date", ""))
+            if not obj.is_confirmed:
+                return "الفلوس هتتسجل عهدة على شركة الشحن وقت التأكيد، وبعدها يظهر زرار \"تم التحصيل\" هنا."
+            if not getattr(self, "_can_collect", False):
+                return format_html("عهدة على <b>{}</b> — لسه ما اتحصّلتش", line.get("name", ""))
+            opts = format_html_join("", '<option value="{}">{}</option>', (
+                (b.pk, b.name) for b in CashBox.objects.filter(is_active=True).exclude(method="shipping")))
+            return format_html(
+                '<div class="ship-collect">عهدة على <b>{}</b> ({}) — اتحصّلت في: '
+                '<select name="collect_box" class="form-control" style="display:inline-block;width:auto">{}</select> '
+                '<button type="submit" class="btn btn-success" formaction="{}" formnovalidate '
+                'data-tip="الفلوس بتتنقل من عهدة شركة الشحن للخزنة اللي اخترتها">✓ تم التحصيل</button></div>',
+                line.get("name", ""), line.get("amount", ""), opts,
+                reverse("sale_shipping_collect", args=[obj.pk]))
+
         def get_readonly_fields(self, request, obj=None):
+            self._can_collect = request.user.has_perm("trade.add_payment")
             ro = [] if request.user.has_perm("trade.change_invoice_date") else ["date"]
-            ro.append("fulfillment")
+            ro += ["fulfillment", "shipping_status"]
             if can_see_profit(request.user):
                 ro.append("profit_box")
             return ro
@@ -439,7 +522,7 @@ def make_admin(confirm_action):
             return obj
 
         def save_model(self, request, obj, form, change):
-            if obj.customer_id and obj.customer.seller_id:
+            if obj.customer_id and obj.customer.seller_id and not (obj.seller_id and can_change_seller(request.user)):
                 obj.seller_id = obj.customer.seller_id
             if not obj.created_by_id:
                 obj.created_by = request.user          # عشان "فواتير من المخزن" والرسايل تروح للي عملها
@@ -459,10 +542,26 @@ def make_admin(confirm_action):
             if method in ACCOUNT_METHODS:
                 inv.payment_type, inv.account_amount = "credit", total
                 inv.payment_plan = [{"box": "account", "name": ACCOUNT_METHODS[method], "amount": str(total)}]
+            elif method == SPLIT:
+                lines = getattr(inv, "_split", [])
+                paid = sum((a for _b, a in lines), Decimal("0"))
+                inv.payment_plan = [{"box": b.pk, "name": b.name, "amount": str(a)} for b, a in lines]
+                inv.payment_type, inv.account_amount = "cash", Decimal("0")
+                if paid < total and inv.customer_id and inv.customer.customer_type != "cash":
+                    rest = total - paid                     # الباقي آجل على حساب العميل
+                    inv.payment_type, inv.account_amount = "credit", rest
+                    inv.payment_plan.append({"box": "account", "name": "آجل", "amount": str(rest)})
+                elif paid != total:
+                    messages.warning(request, f"مجموع طرق الدفع ({paid:.2f}) مش مساوي صافي الفاتورة ({total:.2f}) "
+                                              "— عدّلها قبل التأكيد")
+                if paid > total:
+                    messages.warning(request, f"مجموع طرق الدفع ({paid:.2f}) أكبر من صافي الفاتورة ({total:.2f})")
             else:
                 box = form.cleaned_data.get("pay_box")
                 inv.payment_type, inv.account_amount = "cash", Decimal("0")
                 inv.payment_plan = [{"box": box.pk, "name": box.name, "amount": str(total)}] if box else []
+                if box and box.method == "shipping":
+                    inv.payment_plan[0]["shipping"] = True     # عهدة على شركة الشحن لحد ما تتحصّل
             inv.save(update_fields=["payment_type", "account_amount", "payment_plan"])
             if inv.source == "warehouse" and inv.fulfillment in ("", "preparing"):
                 from .fulfillment import open_request
@@ -470,9 +569,10 @@ def make_admin(confirm_action):
 
         def get_fields(self, request, obj=None):
             fields = [f for f in super().get_fields(request, obj)
-                      if f not in ("profit_box", "pay_method", "pay_box", "payment_type")]
+                      if f not in ("profit_box", "pay_method", "pay_box", "pay_split", "payment_type",
+                                   "shipping_status")]
             at = fields.index("date") + 1 if "date" in fields else 1
-            fields[at:at] = ["pay_method", "pay_box"]
+            fields[at:at] = ["pay_method", "pay_box", "pay_split"] + (["shipping_status"] if obj else [])
             if can_see_profit(request.user):
                 fields.append("profit_box")
             return fields
@@ -482,7 +582,10 @@ def make_admin(confirm_action):
             sellers = {c.pk: [c.seller_id, c.seller.name] for c in
                        Customer.objects.filter(seller__isnull=False).select_related("seller")}
             boxes = {b.pk: b.method for b in CashBox.objects.filter(is_active=True)}
-            context["sale_admin_data"] = {"models": data, "sellers": sellers, "boxes": boxes}
+            context["sale_admin_data"] = {"models": data, "sellers": sellers, "boxes": boxes,
+                                          "box_names": {b.pk: b.name for b in CashBox.objects.filter(
+                                              is_active=True, method__in=BOX_METHODS).exclude(method="shipping")},
+                                          "can_seller": can_change_seller(request.user)}
             return super().render_change_form(request, context, *args, **kwargs)
 
     return SaleInvoiceAdmin

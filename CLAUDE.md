@@ -115,6 +115,12 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
   (`fulfillment.py`: طلب صرف ← المخزن يجهّز في `prep_requests` ← الكمية تتنقل للستوك محجوزة للفاتورة ← السيلز
   "جاري التسليم"/"تم التسليم" في `deliveries` ← `confirm()` + الفلوس). فاضي = الرئيسي (القديم).
   مرتجع العميل في لوحة الإدارة بينبّه لو فاتورة البيع عليها خصم (`admin.invoice_discount_note`).
+- طرق الدفع: فاتورة البيع في لوحة الإدارة `pay_method` فيها "شحن بمقابل" (`shipping`: العهدة = خزنة شركة الشحن، والسطر في
+  `payment_plan` عليه `shipping: true`؛ زرار "تم التحصيل" = `customer_views.sale_shipping_collect` ← `treasury.collect_shipping`
+  تحويل مربوط بالفاتورة لخزنة بتتختار، والإلغاء بيعكس التحويل) و"أكتر من طريقة" (`split`: خانة مخفية `pay_split` JSON من
+  `static/trade/js/pay_split.js`، والباقي آجل على العميل لو مش نقدي). فاتورة التوريد `PurchaseInvoice.payment_plan` (نفس الجدول،
+  فاضي = على الحساب) بتتسجل `record_supplier_payment` جوه `confirm()`. البائع في فاتورة البيع = بائع العميل، ومدير الحسابات
+  (`change_customer_seller`) يقدر يغيّره. التكويد فيه بحث `coding_views.search_parties` (اسم/موبايل/كود = رقم العميل/المورد).
 - بيان القص: `CutSheet` (صنف × لون قماش، بنفس معادلات شيت الإكسل كـ properties: `piece_use` = وزن الفرشة ÷ `pieces_per_spread`،
   `waste_pct` افتراضي 2%، الفعلي من `actual_used`، و`unit_cost` = قماش القطعة الفعلي أو المتوقع + المصاريف) + `CutSheet.receive(series)`:
   الاستلام بالسيري ← مقاسات `ClothingModel.series_list` (بتتكرر) ← `add_stock` بالتكلفة + `StockLevel` للمخزن + `unit_cost` للصنف

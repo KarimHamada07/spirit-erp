@@ -10,6 +10,7 @@ from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 
 from .models import PARTY_TYPES, ClothingModel, Customer, Seller, ShippingZone, Supplier, Variant
@@ -49,6 +50,23 @@ def _dec(raw, label, errors, allow_negative=False):
 
 def _ctx(request, title, **extra):
     return {**admin.site.each_context(request), "title": title, "party_types": PARTY_TYPES, **extra}
+
+
+def search_parties(model, q, limit=30):
+    """بحث عن عميل/مورد بالاسم أو الموبايل (أي رقم من أرقامه) أو الكود (رقمه في السيستم)"""
+    q = (q or "").strip()
+    if not q:
+        return []
+    digits = q.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")).lstrip("#")
+    cond = Q(name__icontains=q) | Q(phone__icontains=digits) | Q(other_phones__icontains=digits)
+    if model is Customer:
+        cond |= Q(shop_name__icontains=q) | Q(area__icontains=q)
+    if digits.isdigit():
+        cond |= Q(pk=int(digits))
+    rows = list(model.objects.filter(cond).order_by("name")[:limit])
+    if digits.isdigit():                     # الكود المطابق بالظبط الأول
+        rows.sort(key=lambda o: 0 if str(o.pk) == digits else 1)
+    return rows
 
 
 # ---------------------------------------------------------------- العميل
@@ -96,7 +114,8 @@ def code_customer(request, pk=None):
                 "notes": obj.notes, "seller": obj.seller_id or ""}
     phones = (request.POST.getlist("phones") if request.method == "POST" else (obj.phones if obj else [])) or [""]
     return render(request, "trade/coding_customer.html", _ctx(
-        request, "تعديل عميل" if obj else "تكويد عميل", obj=obj, data=data, errors=errors, phones=phones,
+        request, "تعديل عميل" if obj else "تكويد عميل", obj=obj, sq=request.GET.get("q", "").strip(),
+        found=search_parties(Customer, request.GET.get("q")), edit_url="code_customer_edit", data=data, errors=errors, phones=phones,
         governorates=ShippingZone.objects.values_list("name", flat=True),
         sellers=Seller.objects.filter(is_active=True).order_by("name"),
         can_seller=obj is None or request.user.has_perm("trade.change_customer_seller")))
@@ -148,7 +167,8 @@ def code_supplier(request, pk=None):
                 "cats": obj.category_keys}
     phones = (request.POST.getlist("phones") if request.method == "POST" else (obj.phones if obj else [])) or [""]
     return render(request, "trade/coding_supplier.html", _ctx(
-        request, "تعديل مورد" if obj else "تكويد مورد", obj=obj, data=data, errors=errors, phones=phones,
+        request, "تعديل مورد" if obj else "تكويد مورد", obj=obj, sq=request.GET.get("q", "").strip(),
+        found=search_parties(Supplier, request.GET.get("q")), edit_url="code_supplier_edit", data=data, errors=errors, phones=phones,
         categories=ClothingModel.CATEGORIES + [(Supplier.OTHER, "أخرى")], can_opening=can_opening))
 
 

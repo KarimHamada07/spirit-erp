@@ -1,4 +1,5 @@
-from decimal import Decimal
+import json
+from decimal import Decimal, InvalidOperation
 
 from django import forms
 from django.contrib import admin, messages
@@ -156,9 +157,56 @@ class PurchaseStatusFilter(ConfirmedFilter):
     labels = ("مستنية تأكيد الاستلام", "اتأكد استلامها")
 
 
+class PurchaseInvoiceForm(forms.ModelForm):
+    """فاتورة التوريد + طرق السداد للمورد (كاش + محفظة + إنستاباي ...)، فاضي = على الحساب"""
+    pay_split = forms.CharField(label="طرق الدفع", required=False, widget=forms.HiddenInput)
+
+    class Meta:
+        model = PurchaseInvoice
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk and self.instance.payment_plan:
+            self.initial.setdefault("pay_split", json.dumps(
+                [{"box": p["box"], "amount": p["amount"]} for p in self.instance.payment_plan]))
+
+    def clean_pay_split(self):
+        try:
+            rows = json.loads(self.cleaned_data.get("pay_split") or "[]")
+        except ValueError:
+            rows = []
+        plan = []
+        for r in rows if isinstance(rows, list) else []:
+            try:
+                amount = Decimal(str(r.get("amount") or "0"))
+            except (InvalidOperation, AttributeError):
+                amount = Decimal("0")
+            if amount <= 0:
+                continue
+            box = CashBox.objects.filter(pk=r.get("box") or 0, is_active=True).exclude(method="shipping").first()
+            if box is None:
+                raise forms.ValidationError("اختار الخزنة لكل طريقة سداد")
+            plan.append({"box": box.pk, "name": box.name, "amount": str(amount)})
+        return plan
+
+
 @admin.register(PurchaseInvoice)
 class PurchaseInvoiceAdmin(admin.ModelAdmin):
-    list_display = ("id", "supplier", "date", "total", "is_confirmed", "receipt_display")
+    form = PurchaseInvoiceForm
+    list_display = ("id", "supplier", "date", "total", "is_confirmed", "receipt_display", "paid_display")
+
+    @admin.display(description="السداد")
+    def paid_display(self, obj):
+        paid = sum((Decimal(str(p.get("amount") or 0)) for p in obj.payment_plan or []), Decimal("0"))
+        if not paid:
+            return "على الحساب"
+        return f"{paid:,.2f} (" + " + ".join(p.get("name", "") for p in obj.payment_plan) + ")"
+
+    def save_model(self, request, obj, form, change):
+        if not obj.is_confirmed:
+            obj.payment_plan = form.cleaned_data.get("pay_split") or []
+        super().save_model(request, obj, form, change)
     list_filter = (PurchaseStatusFilter, "supplier")
 
     @admin.display(description="استلام المخزن")
@@ -177,7 +225,8 @@ class PurchaseInvoiceAdmin(admin.ModelAdmin):
 
     def render_change_form(self, request, context, *args, **kwargs):
         from .sale_admin import item_rows_data
-        context["item_data"] = {"models": item_rows_data(cost=True)}
+        context["item_data"] = {"models": item_rows_data(cost=True), "box_names": {
+            b.pk: b.name for b in CashBox.objects.filter(is_active=True).exclude(method="shipping")}}
         return super().render_change_form(request, context, *args, **kwargs)
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
@@ -427,7 +476,8 @@ class PurchaseReturnAdmin(admin.ModelAdmin):
 
     def render_change_form(self, request, context, *args, **kwargs):
         from .sale_admin import item_rows_data
-        context["item_data"] = {"models": item_rows_data(cost=True)}
+        context["item_data"] = {"models": item_rows_data(cost=True), "box_names": {
+            b.pk: b.name for b in CashBox.objects.filter(is_active=True).exclude(method="shipping")}}
         if context.get("original") and context["original"].pk:
             from django.urls import reverse
             context["print_url"] = reverse("purchase_return_print", args=[context["original"].pk])

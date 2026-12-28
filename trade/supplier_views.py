@@ -18,7 +18,8 @@ def suppliers(request):
     q = request.GET.get("q", "").strip()
     rows = []
     for s in Supplier.objects.order_by("name"):
-        if q and q.lower() not in s.name.lower() and q not in (s.phone or ""):
+        if q and q.lower() not in s.name.lower() and q not in (s.phone or "") \
+                and q not in (s.other_phones or "") and q.lstrip("#") != str(s.pk):
             continue
         rows.append({"supplier": s, "balance": s.balance})
     rows.sort(key=lambda r: (-r["balance"], r["supplier"].name))
