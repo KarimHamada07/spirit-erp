@@ -298,9 +298,15 @@ class SupplierAdmin(admin.ModelAdmin):
         return ["opening_balance", "opening_date"]
 @admin.register(Expense)
 class ExpenseAdmin(admin.ModelAdmin):
-    list_display = ("title", "amount", "date", "from_custody")
-    list_filter = ("date",)
-    search_fields = ("title",)
+    list_display = ("title", "name", "box", "amount", "date", "from_custody")
+    list_filter = ("date", "box")
+    search_fields = ("title", "name", "description")
+    fields = ("title", "amount", "date", "name", "box", "description")
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "box":
+            kwargs["queryset"] = CashBox.objects.filter(is_active=True).exclude(method="shipping")
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     @admin.display(boolean=True, description="من عهدة شخص")
     def from_custody(self, obj):
@@ -530,6 +536,8 @@ class SaleReturnAdmin(admin.ModelAdmin):
             notes[inv.pk] = invoice_discount_note(inv)
         context["discount_notes"] = notes
         context["item_data"] = _ret.sale_return_data()
+        context["item_data"]["box_names"] = {b.pk: b.name for b in CashBox.objects.filter(is_active=True)
+                                             .exclude(method="shipping")}
         if context.get("original") and context["original"].pk:
             from django.urls import reverse
             o = context["original"]
@@ -539,6 +547,8 @@ class SaleReturnAdmin(admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         if not obj.created_by_id:
             obj.created_by = request.user
+        if not obj.is_confirmed:
+            obj.refund_plan = form.cleaned_data.get("refund_split") or []     # بتتسجل في الخزن وقت التأكيد
         super().save_model(request, obj, form, change)
         note = invoice_discount_note(obj.invoice) if obj.invoice_id else ""
         if note:

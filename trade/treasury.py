@@ -190,6 +190,20 @@ def box_rows():
     return [{"box": b, "balance": b.balance} for b in CashBox.objects.filter(is_active=True)]
 
 
+def shipping_pending(limit_days=365):
+    """فواتير "شحن بمقابل" اللي فلوسها لسه عند شركة الشحن (ما اتدسش "تم التحصيل")"""
+    from datetime import timedelta
+    from .models import SaleInvoice
+    since = timezone.localdate() - timedelta(days=limit_days)
+    out = []
+    for inv in (SaleInvoice.objects.filter(is_confirmed=True, is_cancelled=False, date__gte=since)
+                .exclude(payment_plan=[]).select_related("customer").order_by("date", "id")):
+        line = next((p for p in inv.payment_plan or [] if p.get("shipping")), None)
+        if line and not line.get("collected"):
+            out.append({"invoice": inv, "amount": Decimal(str(line.get("amount") or "0")), "box": line.get("name", "")})
+    return out
+
+
 def shipping_outstanding():
     """الفلوس اللي شركة الشحن لسه متحصلتش منها"""
     box = CashBox.objects.filter(method="shipping", is_active=True).first()

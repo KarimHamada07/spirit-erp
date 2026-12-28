@@ -12,7 +12,7 @@ from django.utils import timezone
 from .models import (CashBox, CashEntry, Customer, SaleInvoice, Supplier)
 from .treasury import (box_rows, commission_report, create_transfer, daily_close,
                        record_customer_payment, record_supplier_payment, record_supplier_refund,
-                       shipping_outstanding)
+                       shipping_outstanding, shipping_pending)
 
 
 def _money(raw):
@@ -41,6 +41,7 @@ def treasury(request):
         "boxes": rows,
         "boxes_total": sum((r["balance"] for r in rows), Decimal("0")),
         "shipping_due": shipping_outstanding(),
+        "shipping_pending": shipping_pending(),
         "entries": entries[:150],
         "selected_box": box_id,
         "customers": Customer.objects.order_by("name"),
