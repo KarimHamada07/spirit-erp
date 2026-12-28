@@ -91,13 +91,18 @@
   function all(init) { document.querySelectorAll("#items-group tr.form-row, #items-group tbody tr").forEach(function (tr) { row(tr, init); }); }
   document.addEventListener("change", function (e) {
     var tr = e.target.closest && e.target.closest("#items-group tr");
-    if (tr && /si-code|si-color|si-size/.test(e.target.className)) row(tr, false);
+    // كود جديد = سعر الصنف المكوّد، أما تغيير اللون/المقاس لنفس الكود: السعر اللي اتكتب بيفضل
+    if (tr && /si-code/.test(e.target.className)) row(tr, false);
+    else if (tr && /si-color|si-size/.test(e.target.className)) row(tr, "keep");
     if (tr && /si-qty/.test(e.target.className)) row(tr, true);
     if (e.target.id === "id_channel") all("keep");
   });
   document.addEventListener("input", function (e) { if (/si-qty/.test(e.target.className)) row(e.target.closest("tr"), true); });
   // jQuery/select2: الكود ممكن يكون select2
-  if (window.jQuery) window.jQuery(document).on("change", ".si-code, .si-color, .si-size", function () { row(this.closest("tr"), false); });
+  if (window.jQuery) {
+    window.jQuery(document).on("change", ".si-code", function () { row(this.closest("tr"), false); });
+    window.jQuery(document).on("change", ".si-color, .si-size", function () { row(this.closest("tr"), "keep"); });
+  }
   document.addEventListener("formset:added", function (e) { var tr = e.target; if (tr) row(tr, false); });
   if (window.jQuery) window.jQuery(document).on("formset:added", function (ev, $row) { if ($row && $row[0]) row($row[0], false); });
 
