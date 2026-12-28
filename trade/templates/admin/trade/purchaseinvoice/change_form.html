@@ -14,10 +14,23 @@
 </style>
 {{ item_data|json_script:"item-data" }}
 <script src="{% static 'trade/js/item_rows.js' %}"></script>
+<script src="{% static 'trade/js/pay_split.js' %}"></script>
+<style>
+  div.pay-split { margin: 6px 0 14px; max-width: 560px; }
+  .form-group.field-pay_split { display: none !important; }
+  div.pay-split .ps-t { font-weight: 800; display: block; margin-bottom: 4px; }
+  div.pay-split .ps-tb td { padding: 3px; border: 0; }
+  div.pay-split .ps-box { min-width: 170px; }
+  div.pay-split .ps-sum { font-size: 13px; color: var(--erp-muted,#777); margin-top: 6px; }
+</style>
 <script>
 (function () {
   var DATA = JSON.parse(document.getElementById("item-data").textContent);
   ItemRows({models: function () { return DATA.models; }, priceInput: true, noLimit: true});
+  // طرق السداد للمورد (كاش + محفظة + ...) تحت المخزن، وفاضي = على الحساب
+  var hid = document.getElementById("id_pay_split"), wh = document.getElementById("id_warehouse") || document.getElementById("id_date");
+  if (hid && wh) PaySplit({hidden: hid, anchor: wh.closest(".form-group") || wh.parentNode, names: DATA.box_names,
+    title: "طرق السداد للمورد (اختياري)", note: "بيتخصم من الخزن ويتسجل سداد للمورد وقت التأكيد. فاضي = على الحساب"});
 })();
 </script>
 {% endblock %}

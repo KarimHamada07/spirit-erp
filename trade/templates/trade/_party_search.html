@@ -1,0 +1,25 @@
+{# بحث سريع في تكويد العميل/المورد: بالاسم أو الموبايل أو الكود ← تعديل #}
+<style>
+  .ps { max-width: 760px; margin-bottom: 14px; }
+  .ps form { display: flex; gap: 8px; }
+  .ps input { height: 46px; font-size: 15.5px; }
+  .ps form .btn { white-space: nowrap; }
+  .ps .list { margin-top: 8px; border: 1px solid var(--erp-line,#ddd); border-radius: 12px; overflow: hidden; }
+  .ps .list a { display: flex; gap: 10px; align-items: center; padding: 10px 14px; text-decoration: none; color: var(--erp-ink,#111); border-bottom: 1px solid var(--erp-line,#eee); }
+  .ps .list a:last-child { border-bottom: 0; }
+  .ps .list a:hover { background: var(--erp-soft,#f6f6f7); }
+  .ps .list .cd { background: #000; color: #fff; border-radius: 8px; padding: 2px 9px; font-weight: 800; font-size: 13px; }
+  [data-bs-theme=dark] .ps .list .cd { background: #fe0000; }
+  .ps .list .mu { color: var(--erp-muted,#777); font-size: 13.5px; margin-inline-start: auto; direction: ltr; }
+</style>
+<div class="ps">
+  <form method="get">
+    <input type="search" name="q" value="{{ sq }}" class="form-control" placeholder="{{ search_label }}: بالاسم أو رقم الموبايل أو الكود..." aria-label="بحث">
+    <button class="btn btn-outline-dark" data-tip="دوّر وافتح للتعديل"><i class="fas fa-search"></i> بحث</button>
+    {% if sq %}<a class="btn btn-outline-secondary" href="?">مسح</a>{% endif %}
+  </form>
+  {% if sq %}<div class="list">
+    {% for o in found %}<a href="{% url edit_url o.pk %}"><span class="cd">كود {{ o.pk }}</span><b>{{ o.name }}</b>{% if o.shop_name %}<span>— {{ o.shop_name }}</span>{% endif %}<span class="mu">{{ o.phone }}</span></a>
+    {% empty %}<div class="p-3 text-muted">مفيش نتايج لـ "{{ sq }}".</div>{% endfor %}
+  </div>{% endif %}
+</div>

@@ -161,6 +161,31 @@ def create_transfer(from_box, to_box, amount, transfer_date=None, note="", user=
     return t
 
 
+@transaction.atomic
+def collect_shipping(invoice, to_box, user=None):
+    """فاتورة "شحن بمقابل": شركة الشحن سلّمت الفلوس ← تحويل من عهدة الشحن للخزنة اللي استلمت (مربوط بالفاتورة،
+    فإلغاء الفاتورة بعدها بيسحب الفلوس من الخزنة دي)"""
+    from .models import SaleInvoice
+    inv = SaleInvoice.objects.select_for_update().get(pk=invoice.pk)
+    plan = inv.payment_plan or []
+    line = next((p for p in plan if p.get("shipping")), None)
+    if line is None or not inv.is_confirmed or inv.is_cancelled:
+        raise ValidationError("الفاتورة دي مش شحن بمقابل مؤكدة")
+    if line.get("collected"):
+        raise ValidationError("الفاتورة دي اتحصّلت قبل كده")
+    if to_box is None or to_box.method == "shipping":
+        raise ValidationError("اختار الخزنة اللي الفلوس دخلتها")
+    ship_box = CashBox.objects.get(pk=line["box"])
+    amount = sum((e.amount for e in CashEntry.objects.filter(invoice=inv, box=ship_box, kind="sale")), ZERO)
+    t = create_transfer(ship_box, to_box, amount, note=f"تحصيل شحن فاتورة بيع #{inv.pk}", user=user)
+    t.entries.update(invoice=inv, customer=inv.customer)
+    line["collected"] = {"box": to_box.pk, "name": to_box.name, "date": f"{timezone.localdate():%d/%m/%Y}",
+                         "by": getattr(user, "username", "")}
+    inv.payment_plan = plan
+    inv.save(update_fields=["payment_plan"])
+    return amount
+
+
 def box_rows():
     return [{"box": b, "balance": b.balance} for b in CashBox.objects.filter(is_active=True)]
 

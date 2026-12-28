@@ -1,5 +1,7 @@
 {% extends "admin/change_form.html" %}
+{% load static %}
 {% block extrajs %}{{ block.super }}
+<script src="{% static 'trade/js/pay_split.js' %}"></script>
 {{ sale_admin_data|json_script:"sale-admin-data" }}
 {% if original.pk %}
 <script>
@@ -30,6 +32,12 @@
   .si-stock { display: block; font-size: 12px; color: var(--erp-muted,#777); margin-top: 3px; }
   .si-stock.bad { color: #fe0000; font-weight: 700; }
   .si-floor { display: block; font-size: 11px; color: var(--erp-muted,#777); margin-top: 3px; }
+  div.pay-split { margin: 6px 0 14px; max-width: 560px; }
+  .form-group.field-pay_split { display: none !important; }
+  div.pay-split .ps-t { font-weight: 800; display: block; margin-bottom: 4px; }
+  div.pay-split .ps-tb td { padding: 3px; border: 0; }
+  div.pay-split .ps-box { min-width: 170px; }
+  div.pay-split .ps-sum { font-size: 13px; color: var(--erp-muted,#777); margin-top: 6px; }
   .si-lock { display: block; font-size: 12px; color: var(--erp-muted,#777); margin-top: 4px; }
   #items-group td.field-quantity, #items-group td.field-unit_price { min-width: 82px; }
   #items-group th { white-space: nowrap; font-size: 13px; }
@@ -97,7 +105,13 @@
     if (!c || !s) return;
     var info = SELLERS[c.value];
     var note = hint(s, "si-lock");
-    if (info) {
+    if (info && DATA.can_seller) {               // مدير الحسابات: بائع العميل افتراضي وينفع يتغير
+      if (lockSeller.last !== c.value) {
+        if (window.jQuery) window.jQuery(s).val(String(info[0])).trigger("change.select2"); else s.value = String(info[0]);
+      }
+      s.disabled = false;
+      note.textContent = "البائع المكوّد على العميل (تقدر تغيّره)";
+    } else if (info) {
       if (window.jQuery) window.jQuery(s).val(String(info[0])).trigger("change.select2"); else s.value = String(info[0]);
       s.setAttribute("data-locked", "1");
       if (window.jQuery && window.jQuery(s).data("select2")) window.jQuery(s).prop("disabled", true).trigger("change.select2");
@@ -108,6 +122,7 @@
       if (window.jQuery && window.jQuery(s).data("select2")) window.jQuery(s).prop("disabled", false).trigger("change.select2");
       note.textContent = "";
     }
+    lockSeller.last = c.value;
   }
   if (window.jQuery) window.jQuery(document).on("change", "#id_customer", lockSeller);
   document.addEventListener("change", function (e) { if (e.target.id === "id_customer") lockSeller(); });
@@ -119,7 +134,7 @@
     var m = $("#id_pay_method"), b = $("#id_pay_box");
     if (!m || !b) return;
     if (!boxOpts) boxOpts = Array.prototype.map.call(b.options, function (o) { return [o.value, o.textContent]; });
-    var cur = b.value, method = m.value, wrap = b.closest(".form-group, .row, .field-pay_box") || b.parentNode;
+    var cur = b.value, method = m.value, wrap = b.closest(".form-group") || b.parentNode;
     b.innerHTML = "";
     boxOpts.forEach(function (o) {
       if (o[0] && BOXES[o[0]] !== method) return;
@@ -128,8 +143,20 @@
     });
     var mine = boxOpts.filter(function (o) { return o[0] && BOXES[o[0]] === method; });
     if (mine.length === 1) b.value = mine[0][0];
-    wrap.style.display = (method === "settle" || method === "credit") ? "none" : "";
+    wrap.style.display = (method === "settle" || method === "credit" || method === "split") ? "none" : "";
     if (window.jQuery && window.jQuery(b).data("select2")) window.jQuery(b).trigger("change.select2");
+    var ship = document.querySelector(".form-group.field-shipping_status");
+    if (ship) ship.style.display = method === "shipping" ? "" : "none";
+    splitUI();
+  }
+  // "أكتر من طريقة": جدول (العهدة + المبلغ) والباقي بيتسجل آجل على العميل
+  var split = null;
+  function splitUI() {
+    var m = $("#id_pay_method"), hid = $("#id_pay_split");
+    if (!m || !hid || !window.PaySplit) return;
+    if (!split) split = PaySplit({hidden: hid, anchor: m.closest(".form-group") || m.parentNode,
+      names: DATA.box_names, minRows: 2, note: "اللي يفضل من صافي الفاتورة بيتسجل آجل على العميل"});
+    split.box.style.display = m.value === "split" ? "" : "none";
   }
   if (window.jQuery) window.jQuery(document).on("change", "#id_pay_method", filterBoxes);
   document.addEventListener("change", function (e) { if (e.target.id === "id_pay_method") filterBoxes(); });
@@ -145,7 +172,8 @@
     });
   }
   document.addEventListener("change", function (e) { if (e.target.closest && e.target.closest("#items-group")) setTimeout(manualColors, 0); });
-  function start() { all(true); lockSeller(); filterBoxes(); manualColors(); }
+  function start() { var c = $("#id_customer"); if (c && $("#id_seller") && $("#id_seller").value) lockSeller.last = c.value;
+    all(true); lockSeller(); filterBoxes(); manualColors(); splitUI(); }
   if (window.jQuery) window.jQuery(function () { setTimeout(start, 50); }); else document.addEventListener("DOMContentLoaded", start);
 })();
 </script>

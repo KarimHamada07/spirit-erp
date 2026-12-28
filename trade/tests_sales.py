@@ -284,10 +284,13 @@ class SaleAdminFormTests(SalesBase):
         self.assertContains(self.post(self.boss, qty=51), "50 بس")
         # الجملة: أقل سعر = سعر الجملة
         self.assertEqual(self.post(self.boss, price="400", channel="wholesale").status_code, 302)
-        # البائع بيتاخد من العميل حتى لو اتبعت غيره، والخصم الفاضي = صفر، والسعر الفاضي = سعر البيع
-        self.assertEqual(self.post(self.boss, price="", seller=other.pk).status_code, 302)
+        # البائع بيتاخد من العميل حتى لو اتبعت غيره (غير مدير الحسابات)، والخصم الفاضي = صفر، والسعر الفاضي = سعر البيع
+        self.assertEqual(self.post(self.sales, price="", seller=other.pk).status_code, 302)
         inv = SaleInvoice.objects.order_by("-id").first()
         self.assertEqual((inv.seller, inv.discount, inv.items.get().unit_price), (self.seller, D("0"), D("500")))
+        self.assertEqual(self.post(self.boss, price="", seller=other.pk).status_code, 302)
+        inv = SaleInvoice.objects.order_by("-id").first()
+        self.assertEqual(inv.seller, other)                                      # مدير الحسابات يقدر يغيّره
         # الربحية لمدير الحسابات بس
         page = self.boss.get(reverse("admin:trade_saleinvoice_change", args=[inv.pk])).content.decode()
         self.assertIn("ربحية الفاتورة", page)
@@ -861,3 +864,101 @@ class LumpManualColorTests(SalesBase):
         # المقاس العادي: اللون اليدوي بيتشال
         r = self.boss.post(url, {**base, "items-0-size": "L", "items-0-color": "أسود", "items-0-manual_color": "أحمر"})
         self.assertEqual(SaleInvoice.objects.order_by("-id").first().items.get().manual_color, "")
+
+
+class PaymentOptionsTests(SalesBase):
+    """شحن بمقابل (عهدة على شركة الشحن + تم التحصيل)، أكتر من طريقة دفع، تغيير البائع، والبحث في التكويد"""
+
+    def post_invoice(self, method, qty=1, **extra):
+        url = reverse("admin:trade_saleinvoice_add")
+        data = {"customer": self.cust.pk, "seller": self.seller.pk, "channel": "retail",
+                "date": timezone.localdate().isoformat(), "pay_method": method, "pay_box": "", "pay_split": "",
+                "discount": "0", "discount_percent": "", "notes": "", "delivery": "shipping",
+                "items-TOTAL_FORMS": "1", "items-INITIAL_FORMS": "0", "items-MIN_NUM_FORMS": "0",
+                "items-MAX_NUM_FORMS": "1000", "items-0-model_code": "H-1", "items-0-color": "أسود",
+                "items-0-size": "L", "items-0-quantity": str(qty), "items-0-unit_price": "500", **extra}
+        r = self.boss.post(url, data)
+        self.assertEqual(r.status_code, 302, r.content.decode()[:3000])
+        return SaleInvoice.objects.order_by("-id").first()
+
+    def confirm(self, inv):
+        self.boss.post(reverse("admin:trade_saleinvoice_changelist"),
+                       {"action": "confirm_sales", "_selected_action": [inv.pk]})
+        inv.refresh_from_db()
+        return inv
+
+    def test_shipping_custody_then_collect(self):
+        from trade.models import CashEntry
+        ship = CashBox.objects.get(method="shipping")
+        inv = self.confirm(self.post_invoice("shipping", 2, pay_box=ship.pk))
+        self.assertTrue(inv.is_confirmed)
+        self.assertEqual(ship.balance, D("1000"))                                  # عهدة على شركة الشحن
+        page = self.boss.get(reverse("admin:trade_saleinvoice_change", args=[inv.pk])).content.decode()
+        self.assertIn("تم التحصيل", page)
+        r = self.boss.post(reverse("sale_shipping_collect", args=[inv.pk]), {"collect_box": self.box.pk})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual((ship.balance, self.box.balance), (D("0"), D("1000")))
+        self.assertIn("اتحصّلت", self.boss.get(reverse("admin:trade_saleinvoice_change", args=[inv.pk])).content.decode())
+        self.boss.post(reverse("sale_shipping_collect", args=[inv.pk]), {"collect_box": self.box.pk})
+        self.assertEqual(self.box.balance, D("1000"))                              # مرة واحدة بس
+        _wu, wh = login("store3", "موظف مخزن")
+        self.assertEqual(wh.post(reverse("sale_shipping_collect", args=[inv.pk]),
+                                 {"collect_box": self.box.pk}).status_code, 403)
+        from trade.models import cancel_sale_invoice
+        cancel_sale_invoice(inv)                                                   # الإلغاء بيسحب من الخزنة اللي استلمت
+        self.assertEqual((ship.balance, self.box.balance), (D("0"), D("0")))
+        self.assertTrue(CashEntry.objects.filter(invoice=inv, kind="transfer").exists())
+
+    def test_split_payment_cash_and_instapay(self):
+        insta = CashBox.objects.filter(method="instapay", is_active=True).first()
+        split = json.dumps([{"box": self.box.pk, "amount": 300}, {"box": insta.pk, "amount": 200}])
+        inv = self.confirm(self.post_invoice("split", 1, pay_split=split))
+        self.assertTrue(inv.is_confirmed)
+        self.assertEqual((inv.payment_type, self.box.balance, insta.balance), ("cash", D("300"), D("200")))
+        # أقل من الفاتورة لعميل آجل: الباقي على حسابه
+        split = json.dumps([{"box": self.box.pk, "amount": 100}])
+        inv = self.confirm(self.post_invoice("split", 1, pay_split=split))
+        self.assertEqual((inv.payment_type, inv.account_amount), ("credit", D("400")))
+        self.assertEqual(self.balance(), D("400"))
+        # بيفتح تاني على "أكتر من طريقة"
+        page = self.boss.get(reverse("admin:trade_saleinvoice_change", args=[inv.pk])).content.decode()
+        self.assertIn('value="split" selected', page)
+
+    def test_accounts_manager_can_change_seller_on_invoice(self):
+        other = Seller.objects.exclude(pk=self.seller.pk).first()
+        inv = self.post_invoice("credit", seller=other.pk)
+        self.assertEqual(inv.seller_id, other.pk)
+        r = self.sales.get(reverse("admin:trade_saleinvoice_add"))
+        if r.status_code == 200:                                                   # السيلز: بائع العميل بيتثبت
+            from trade.sale_admin import can_change_seller
+            self.assertFalse(can_change_seller(self.sales_u))
+
+    def test_coding_search_by_name_phone_code(self):
+        from trade.models import Supplier
+        url = reverse("code_customer")
+        self.assertContains(self.boss.get(url, {"q": "تاجر"}), f"كود {self.cust.pk}")
+        self.assertContains(self.boss.get(url, {"q": "01011111111"}), "تاجر")
+        self.assertContains(self.boss.get(url, {"q": str(self.cust.pk)}), "تاجر")
+        self.assertContains(self.boss.get(url, {"q": "مفيش حد"}), "مفيش نتايج")
+        s = Supplier.objects.create(name="مصنع النور", phone="01222222222", other_phones="01555555555")
+        self.assertContains(self.boss.get(reverse("code_supplier"), {"q": "01555555555"}), "مصنع النور")
+        self.assertContains(self.boss.get(reverse("suppliers"), {"q": str(s.pk)}), "مصنع النور")
+
+    def test_purchase_invoice_split_payment(self):
+        from trade.models import PurchaseInvoice, Supplier
+        s = Supplier.objects.create(name="مورد", phone="01222222222")
+        wallet = CashBox.objects.filter(method="wallet", is_active=True).first()
+        url = reverse("admin:trade_purchaseinvoice_add")
+        split = json.dumps([{"box": self.box.pk, "amount": 1000}, {"box": wallet.pk, "amount": 500}])
+        data = {"supplier": s.pk, "date": timezone.localdate().isoformat(), "warehouse": "", "notes": "",
+                "pay_split": split, "items-TOTAL_FORMS": "1", "items-INITIAL_FORMS": "0", "items-MIN_NUM_FORMS": "0",
+                "items-MAX_NUM_FORMS": "1000", "items-0-model_code": "H-1", "items-0-color": "أسود",
+                "items-0-size": "L", "items-0-quantity": "10", "items-0-unit_cost": "200"}
+        r = self.boss.post(url, data)
+        self.assertEqual(r.status_code, 302, r.content.decode()[:3000])
+        inv = PurchaseInvoice.objects.get()
+        self.assertEqual(len(inv.payment_plan), 2)
+        self.assertEqual(self.box.balance, D("0"))                                 # لسه ما اتأكدتش
+        inv.confirm()
+        self.assertEqual((self.box.balance, wallet.balance), (D("-1000"), D("-500")))
+        self.assertEqual(s.balance, D("500"))                                      # 2000 - 1500 مدفوع

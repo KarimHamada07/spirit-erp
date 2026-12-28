@@ -21,7 +21,7 @@ from trade.delete_views import (customer_delete, model_delete, purchase_delete,
 from trade.report_views import customer_profit, profit_report, report_export, report_print, reports
 from trade.search_views import search_api
 from trade.quick_views import quick_expense, quick_payment
-from trade.customer_views import (customer_add, customer_detail, customer_pay, customer_set_seller,
+from trade.customer_views import (sale_shipping_collect, customer_add, customer_detail, customer_pay, customer_set_seller,
                                   customer_statement_pdf, customers, statement_public)
 from trade.online_views import (online_create, online_detail, online_list,
                                 online_new, online_print, online_status)
@@ -119,6 +119,7 @@ urlpatterns = [
     path("leaves/<int:pk>/review/", leave_review, name="leave_review"),
     path("leaves/report/", leave_report, name="leave_report"),
     path("leaves/<int:pk>/edit/", leave_edit, name="leave_edit"),
+    path("sales/<int:pk>/shipping-collect/", sale_shipping_collect, name="sale_shipping_collect"),
     path("stock-count/", stock_counts, name="stock_counts"),
     path("production/cut/", cut_sheets, name="cut_sheets"),
     path("production/cut/<int:pk>/receive/", cut_receive, name="cut_receive"),

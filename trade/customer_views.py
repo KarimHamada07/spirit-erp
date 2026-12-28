@@ -3,7 +3,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -32,7 +32,8 @@ def customers(request):
     if q:
         ql = q.lower()
         rows = [c for c in rows if ql in c.name.lower() or ql in (c.shop_name or "").lower()
-                or q in (c.phone or "") or q in (c.other_phones or "") or ql in (c.area or "").lower()]
+                or q in (c.phone or "") or q in (c.other_phones or "") or ql in (c.area or "").lower()
+                or q.lstrip("#") == str(c.pk)]
     if only_debt:
         rows = [c for c in rows if c.balance > 0]
     rows.sort(key=lambda c: (-c.balance, c.name))
@@ -281,3 +282,24 @@ def customer_statement_pdf(request, pk, fmt="pdf"):
     customer = get_object_or_404(Customer, pk=pk)
     d1, d2 = _period(request)
     return statement_response(customer_statement(customer, d1, d2), fmt, f"statement-{customer.pk}")
+
+
+@staff_member_required
+@require_POST
+def sale_shipping_collect(request, pk):
+    """زرار "تم التحصيل" في فاتورة شحن بمقابل: الفلوس بتتنقل من عهدة شركة الشحن للخزنة اللي اتختارت"""
+    if not request.user.has_perm("trade.add_payment"):
+        raise PermissionDenied
+    from .treasury import collect_shipping
+    inv = get_object_or_404(SaleInvoice, pk=pk)
+    box = CashBox.objects.filter(pk=request.POST.get("collect_box") or 0, is_active=True).exclude(
+        method="shipping").first()
+    try:
+        amount = collect_shipping(inv, box, request.user)
+        messages.success(request, f"تم تحصيل {amount:.2f} من شركة الشحن لفاتورة #{inv.pk} في {box}")
+        from .notify import log_event
+        log_event(f"🚚 تحصيل شحن: فاتورة بيع #{inv.pk} — {amount:.2f} دخلت {box}", user=request.user,
+                  audience="accountant")
+    except ValidationError as e:
+        messages.error(request, " ".join(e.messages))
+    return redirect("admin:trade_saleinvoice_change", inv.pk)
