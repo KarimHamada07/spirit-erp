@@ -15,3 +15,5 @@ class TradeConfig(AppConfig):
                              dispatch_uid="trade_ensure_roles")
         post_migrate.connect(ensure_defaults, sender=self,
                              dispatch_uid="trade_ensure_defaults")
+        from .updates import on_migrate        # رسالة تليجرام بالتحديث الجديد بعد migrate
+        post_migrate.connect(on_migrate, sender=self, dispatch_uid="trade_announce_update")

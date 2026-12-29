@@ -170,6 +170,8 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
   `reset_views.reset_data_page` (superuser بس، بكلمة السر + كلمة "امسح")، وبعد نسخة احتياطية. أوامر تانية:
   `nightly` (3 الفجر: نسخة + ملخص + النسخة لتليجرام)، `backup_db`، `debt_reminders`، `stock_alerts`،
   `telegram_test`.
+- رسالة التحديث: `updates.announce_update()` بعد كل `migrate` (post_migrate) بيبعت لتليجرام عناوين الـ commits الجديدة من آخر نسخة
+  (`.last_update_sha` جنب manage.py، مش في git). الأمر `announce_update [--force]`. عنوان الـ commit = سطر في الرسالة، فاكتبه بالعامية.
 - المرتجعات (عميل/مورد) ليها `warehouse` (فاضي = الرئيسي): المحاسب يعملها في لوحة الإدارة من غير تأكيد، والمخزن يأكدها
   من `dispatch_views.return_receipts` (صلاحية `receive_return`، `received_by`).
 - إلغاء فاتورة البيع `cancel_sale_invoice` (أكشن `cancel_sales` لـ `approve_saleinvoice` بس): بيرجّع المخزون ويعكس الفلوس

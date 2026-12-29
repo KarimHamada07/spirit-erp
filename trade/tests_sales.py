@@ -1024,3 +1024,20 @@ class ReturnExpenseShippingTests(SalesBase):
         self.assertIn("رصيد شركة الشحن", page)
         self.assertIn(f"#{inv.pk}", page)
         self.assertIn("رصيد شركة الشحن: 500", summary(timezone.localdate()))
+
+
+class UpdateAnnounceTests(SalesBase):
+    def test_update_message_sent_once(self):
+        from unittest import mock
+        from trade import updates
+        from trade.models import ActivityLog
+        import tempfile, pathlib
+        state = pathlib.Path(tempfile.mkdtemp()) / "sha"
+        with mock.patch.object(updates, "STATE", state):
+            text = updates.announce_update(force=True)
+            self.assertIn("السيستم اتحدّث", text)
+            self.assertTrue(ActivityLog.objects.filter(text__contains="السيستم اتحدّث").exists())
+            self.assertEqual(updates.announce_update(), "")                       # وقت الاختبارات مابيبعتش
+            head = state.read_text()
+            prev = updates._git("rev-parse", "HEAD~3")
+            self.assertGreaterEqual(updates.update_message(prev, head).count("\n• ") + 1, 1)
