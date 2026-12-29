@@ -8,3 +8,4 @@ staticfiles/
 backups/
 private_media/
 cache/
+.last_update_sha
