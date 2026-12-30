@@ -92,7 +92,7 @@ def deliver(invoice, user=None):
         box = CashBox.objects.filter(pk=p.get("box")).first()
         if box is None:
             raise ValidationError("خزنة السداد مش موجودة")
-        allocations.append((box, Decimal(p["amount"])))
+        allocations.append((box, Decimal(p["amount"]), p.get("cheque")))
     if allocations or invoice.payment_plan:
         record_sale_payments(invoice, allocations)
     log_event(f"🤝 اتسلّمت فاتورة بيع #{invoice.pk} للعميل "

@@ -1,0 +1,66 @@
+{% extends "admin/base.html" %}
+{% load humanize %}
+{% block content_title %}تقرير الشيكات{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+{% block content %}
+<style>
+  .chq-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .chq-cards .c { border: 1px solid var(--erp-line,#ddd); border-radius: 12px; padding: 12px; background: var(--erp-card,#fff); }
+  .chq-cards .c b { display: block; font-size: 20px; }
+  .chq-in { color: #198754; } .chq-out { color: #fe0000; }
+  .chq-tb td, .chq-tb th { vertical-align: middle; white-space: nowrap; }
+  .chq-act { display: flex; gap: 4px; align-items: center; }
+  .chq-act select, .chq-act input { height: 30px; padding: 0 4px; font-size: 12px; }
+</style>
+<form method="get" class="d-flex flex-wrap align-items-end mb-3" style="gap:10px">
+  <div><label class="mb-1 d-block">السنة</label><select name="year" class="form-control">{% for y in years %}<option value="{{ y|stringformat:'d' }}"{% if y == year %} selected{% endif %}>{{ y|stringformat:"d" }}</option>{% endfor %}</select></div>
+  <div><label class="mb-1 d-block">الشهر</label><select name="month" class="form-control"><option value="">كل السنة</option>
+    {% for n, m in months %}<option value="{{ n }}"{% if n == month %} selected{% endif %}>{{ m }}</option>{% endfor %}</select></div>
+  <div><label class="mb-1 d-block">النوع</label><select name="dir" class="form-control">
+    <option value="">عملاء وموردين</option><option value="in"{% if dir == "in" %} selected{% endif %}>وارد (من العملاء)</option>
+    <option value="out"{% if dir == "out" %} selected{% endif %}>صادر (للموردين)</option></select></div>
+  <div><label class="mb-1 d-block">الحالة</label><select name="status" class="form-control"><option value="all"{% if status == "all" %} selected{% endif %}>الكل</option>
+    {% for k, v in statuses %}<option value="{{ k }}"{% if k == status %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <button class="btn btn-primary">اعرض</button>
+  <button class="btn btn-outline-success" name="export" value="xlsx" data-tip="نزّل التقرير Excel">Excel</button>
+</form>
+
+<div class="chq-cards">
+  <div class="c">مستحق تحصيله (من العملاء)<b class="chq-in">{{ rep.due_in|floatformat:2|intcomma }}</b><small class="text-muted">تاريخه جه أو عدّى</small></div>
+  <div class="c">مستحق دفعه (للموردين)<b class="chq-out">{{ rep.due_out|floatformat:2|intcomma }}</b><small class="text-muted">تاريخه جه أو عدّى</small></div>
+  <div class="c">آجل وارد<b class="chq-in">{{ rep.later_in|floatformat:2|intcomma }}</b><small class="text-muted">لسه ما جاش ميعاده</small></div>
+  <div class="c">آجل صادر<b class="chq-out">{{ rep.later_out|floatformat:2|intcomma }}</b><small class="text-muted">لسه ما جاش ميعاده</small></div>
+</div>
+
+<div class="card"><div class="card-header"><h3 class="card-title">الشيكات</h3></div>
+<div class="card-body p-0 table-responsive"><table class="table table-sm mb-0 chq-tb">
+  <thead><tr><th>الاستحقاق</th><th>النوع</th><th>العميل/المورد</th><th>رقم الشيك</th><th>البنك</th><th>المبلغ</th><th>الحالة</th>{% if can_act %}<th></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for c in rep.rows %}<tr>
+    <td>{{ c.due_date|date:"d/m/Y" }}{% if c.status == "pending" %}<br><small class="{% if c.days_left <= 0 %}text-danger{% elif c.days_left <= 5 %}text-warning{% else %}text-muted{% endif %}">
+      {% if c.days_left == 0 %}النهارده{% elif c.days_left < 0 %}مستحق من {{ c.days_ago }} يوم{% else %}بعد {{ c.days_left }} يوم{% endif %}</small>{% endif %}</td>
+    <td class="{% if c.direction == 'in' %}chq-in{% else %}chq-out{% endif %}">{% if c.direction == "in" %}⬅️ وارد{% else %}➡️ صادر{% endif %}</td>
+    <td>{{ c.party|default:"—" }}<br><small class="text-muted">{{ c.description }}</small></td>
+    <td><b>{{ c.number }}</b></td><td>{{ c.bank }}</td><td><b>{{ c.amount|floatformat:2|intcomma }}</b></td>
+    <td>{{ c.get_status_display }}{% if c.settled_at %}<br><small class="text-muted">{{ c.settled_at|date:"d/m" }}{% if c.settled_box %} — {{ c.settled_box }}{% endif %}</small>{% endif %}</td>
+    {% if can_act %}<td>{% if c.status == "pending" %}
+      <form method="post" action="{% url 'cheque_action' c.pk %}" class="chq-act">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <select name="box" aria-label="الخزنة">{% for b in boxes %}<option value="{{ b.pk }}"{% if b.method == "bank" %} selected{% endif %}>{{ b.name }}</option>{% endfor %}</select>
+        <input type="date" name="date" value="{{ today|date:'Y-m-d' }}" aria-label="التاريخ">
+        <button class="btn btn-sm btn-success" name="do" value="clear" data-tip="{% if c.direction == 'in' %}الشيك اتحصّل: الفلوس بتتنقل للخزنة/البنك المختار{% else %}الشيك اتصرف من البنك المختار{% endif %}">اتصرف</button>
+        <button class="btn btn-sm btn-outline-danger" name="do" value="bounce" data-confirm="الشيك هيتسجل مرتجع والدفعة اللي اتسجلت بيه هتتلغي. متأكد؟" data-tip="الشيك اترفض (مرتجع)">مرتجع</button>
+      </form>{% endif %}</td>{% endif %}
+  </tr>{% empty %}<tr><td colspan="8" class="text-muted p-3">مفيش شيكات بالاختيار ده.</td></tr>{% endfor %}
+  </tbody></table></div></div>
+
+<div class="card mt-3"><div class="card-header"><h3 class="card-title">ملخص {{ year|stringformat:"d" }} بالشهور (اللي لسه ما اتصرفش)</h3></div>
+<div class="card-body p-0 table-responsive"><table class="table table-sm mb-0">
+  <thead><tr><th>الشهر</th><th>وارد</th><th>صادر</th><th>الصافي</th><th>عدد</th></tr></thead>
+  {% for r in rep.by_month %}<tr{% if r.m == month %} style="font-weight:800"{% endif %}><td><a href="?year={{ year|stringformat:'d' }}&month={{ r.m }}&dir={{ dir }}">{{ r.name }}</a></td>
+    <td class="chq-in">{{ r.in|floatformat:2|intcomma }}</td><td class="chq-out">{{ r.out|floatformat:2|intcomma }}</td>
+    <td>{{ r.net|floatformat:2|intcomma }}</td><td>{{ r.count }}</td></tr>{% endfor %}
+  <tr><td><b>السنة</b></td><td class="chq-in"><b>{{ rep.year_in|floatformat:2|intcomma }}</b></td><td class="chq-out"><b>{{ rep.year_out|floatformat:2|intcomma }}</b></td><td colspan="2"></td></tr>
+</table></div></div>
+<p class="text-muted mt-2" style="font-size:13px">الشيك بيتسجل لوحده لما تختار خزنة "شيكات" في أي دفع (فاتورة بيع/توريد، تحصيل، سداد مورد، مرتجع).
+"اتصرف" بينقل الفلوس من خزنة الشيكات للبنك (أو العكس للصادر)، و"مرتجع" بيلغي الدفعة. تنبيه تليجرام للمحاسب قبل الاستحقاق بـ 5 أيام.</p>
+{% endblock %}

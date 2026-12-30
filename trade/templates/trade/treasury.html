@@ -54,11 +54,12 @@
           <div class="col-md-4 mb-2"><select name="customer" class="form-control" required>
             <option value="">— العميل —</option>{% for c in customers %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}</select></div>
           <div class="col-md-3 mb-2"><select name="box" class="form-control" required>
-            {% for b in pay_boxes %}<option value="{{ b.pk }}">{{ b.name }}</option>{% endfor %}</select></div>
+            {% for b in pay_boxes %}<option value="{{ b.pk }}" data-method="{{ b.method }}">{{ b.name }}</option>{% endfor %}</select></div>
           <div class="col-md-2 mb-2"><input name="amount" type="number" step="0.01" min="0.01" class="form-control" placeholder="المبلغ" required></div>
           <div class="col-md-3 mb-2"><input name="date" type="date" value="{{ today }}" class="form-control"></div>
           <div class="col-md-6 mb-2"><select name="invoice" class="form-control"><option value="">— على الحساب (بدون فاتورة) —</option>
             {% for inv in invoices %}<option value="{{ inv.pk }}">فاتورة #{{ inv.pk }} — {{ inv.customer.name }}</option>{% endfor %}</select></div>
+          {% include "trade/_cheque_fields.html" %}
           <div class="col-md-4 mb-2"><input name="notes" class="form-control" placeholder="ملاحظة"></div>
           <div class="col-md-2 mb-2"><button class="btn btn-success btn-block">سجّل</button></div>
         </form>
@@ -76,9 +77,10 @@
           <div class="col-md-4 mb-2"><select name="supplier" class="form-control" required>
             {% for s in suppliers %}<option value="{{ s.pk }}">{{ s.name }} ({% with b=s.balance %}{% if b > 0 %}ليه {{ b|floatformat:2 }}{% elif b < 0 %}لينا عنده {{ s.balance_abs|floatformat:2 }}{% else %}خالص{% endif %}{% endwith %})</option>{% endfor %}</select></div>
           <div class="col-md-3 mb-2"><select name="box" class="form-control" required>
-            {% for b in pay_boxes %}<option value="{{ b.pk }}">{{ b.name }}</option>{% endfor %}</select></div>
+            {% for b in pay_boxes %}<option value="{{ b.pk }}" data-method="{{ b.method }}">{{ b.name }}</option>{% endfor %}</select></div>
           <div class="col-md-2 mb-2"><input name="amount" type="number" step="0.01" min="0.01" class="form-control" placeholder="المبلغ" required></div>
           <div class="col-md-3 mb-2"><input name="date" type="date" value="{{ today }}" class="form-control"></div>
+          {% include "trade/_cheque_fields.html" %}
           <div class="col-md-10 mb-2"><input name="notes" class="form-control" placeholder="ملاحظة"></div>
           <div class="col-md-2 mb-2"><button class="btn btn-secondary btn-block" data-tip="لو دفعت أكتر من المستحق، الزيادة بتتسجل دفعة مقدمة (لينا عنده)">سجّل</button></div>
         </form>

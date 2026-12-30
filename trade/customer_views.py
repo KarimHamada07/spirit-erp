@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from .models import CashBox, Customer, SaleInvoice, Seller
 from .pdf_export import statement_pdf
-from .treasury import record_customer_payment
+from .treasury import cheque_from_post, record_customer_payment
 
 ZERO = Decimal("0")
 
@@ -234,8 +234,12 @@ def take_payment(request, customer):
     except ValueError:
         pay_date = timezone.localdate()
 
+    try:
+        cheque = cheque_from_post(request.POST, box)
+    except ValidationError as e:
+        return False, e.messages[0]
     record_customer_payment(customer, box, amount, pay_date, invoice=invoice,
-                            notes=request.POST.get("notes", "").strip()[:200])
+                            notes=request.POST.get("notes", "").strip()[:200], cheque=cheque)
     return True, f"تم تسجيل دفعة {amount:.2f} من {customer.name}"
 
 

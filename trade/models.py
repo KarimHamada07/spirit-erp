@@ -344,7 +344,7 @@ class PurchaseInvoice(models.Model):
                 if box is None:
                     raise ValidationError("خزنة السداد مش موجودة")
                 record_supplier_payment(self.supplier, box, Decimal(str(p.get("amount") or "0")), self.date,
-                                        notes=f"سداد فاتورة توريد #{self.pk}")
+                                        notes=f"سداد فاتورة توريد #{self.pk}", cheque=p.get("cheque"))
         self.is_confirmed = True
         self.save()
 
@@ -540,7 +540,9 @@ def cancel_sale_invoice(invoice, user=None, reason=""):
             # "transfer" = تحصيل شحن بمقابل (من عهدة الشحن للخزنة): بيتعكس هو كمان فالفلوس بتتسحب من الخزنة اللي استلمت
             for e in CashEntry.objects.filter(invoice=inv, kind__in=["sale", "payment", "transfer"]).select_related("box"):
                 CashEntry.post(e.box, -e.amount, e.kind, f"إلغاء فاتورة بيع #{inv.pk}", invoice=inv,
-                               customer=inv.customer)
+                               customer=inv.customer, cheque=False)
+                Cheque.objects.filter(entry=e, status=Cheque.PENDING).update(
+                    status=Cheque.BOUNCED, settled_at=timezone.localdate(), description=f"اتلغى مع فاتورة #{inv.pk}")
             inv.payments.all().delete()
         else:
             # طلب صرف لسه ما اتسلّمش: الإذن المسودة بيتلغي، واللي اتجهز في الستوك بيفضل فيه (من غير حجز)
@@ -580,7 +582,7 @@ class SaleItem(models.Model):
 
 class Payment(models.Model):
     """دفعة تسديد من عميل (على حساب الآجل)"""
-    METHODS = [("cash", "كاش"), ("transfer", "تحويل بنكي"),
+    METHODS = [("cash", "كاش"), ("transfer", "تحويل بنكي"), ("cheque", "شيك"),
                ("wallet", "محفظة"), ("instapay", "إنستاباي"),
                ("shipping", "شركة شحن"), ("other", "أخرى")]
 
@@ -963,7 +965,7 @@ class CommissionRate(models.Model):
 class CashBox(models.Model):
     """خزنة: كاش لكل شخص، إنستاباي، محفظة، تحويل بنكي، أو مستحقات شركة الشحن"""
     METHODS = [("cash", "كاش"), ("instapay", "إنستاباي"), ("wallet", "محفظة"),
-               ("bank", "تحويل بنكي"), ("shipping", "شركة شحن")]
+               ("bank", "تحويل بنكي"), ("shipping", "شركة شحن"), ("cheque", "شيكات")]
 
     name = models.CharField("اسم الخزنة", max_length=100, unique=True)
     method = models.CharField("النوع", max_length=10, choices=METHODS)
@@ -1020,9 +1022,13 @@ class CashEntry(models.Model):
         return f"{self.box} {self.amount}"
 
     @classmethod
-    def post(cls, box, amount, kind, description="", **refs):
-        return cls.objects.create(box=box, amount=Decimal(amount), kind=kind,
-                                  description=description[:200], **refs)
+    def post(cls, box, amount, kind, description="", cheque=None, **refs):
+        """cheque = {"no", "date", "bank"}: لازم لأي حركة على خزنة شيكات (إلا التحويلات والتسويات = تحصيل/صرف الشيك)"""
+        entry = cls.objects.create(box=box, amount=Decimal(amount), kind=kind,
+                                   description=description[:200], **refs)
+        if box.method == "cheque" and kind not in ("transfer", "adjust") and entry.amount and cheque is not False:
+            Cheque.register(entry, cheque)
+        return entry
 
 
 class CashTransfer(models.Model):
@@ -1050,6 +1056,112 @@ class CashTransfer(models.Model):
     def clean(self):
         if self.from_box_id and self.from_box_id == self.to_box_id:
             raise ValidationError("مينفعش التحويل لنفس الخزنة")
+
+
+def cheque_info(no="", day="", bank=""):
+    """بيانات الشيك من فورم أو JSON ← dict نضيف، أو ValidationError لو ناقصة"""
+    from datetime import date as _date
+    no, bank = str(no or "").strip()[:40], str(bank or "").strip()[:80]
+    try:
+        d = day if isinstance(day, _date) else _date.fromisoformat(str(day or ""))
+    except ValueError:
+        d = None
+    if not no or not bank or d is None:
+        raise ValidationError("الدفع بشيك: اكتب رقم الشيك وتاريخه واسم البنك")
+    return {"no": no, "date": d.isoformat(), "bank": bank}
+
+
+class Cheque(models.Model):
+    """شيك وارد (من عميل، داخل خزنة الشيكات لحد ما يتحصّل) أو صادر (لمورد/رد فلوس، لحد ما يتصرف من البنك).
+    بيتعمل لوحده من أي حركة على خزنة نوعها "شيكات"."""
+    IN, OUT = "in", "out"
+    DIRECTIONS = [(IN, "وارد (من عميل)"), (OUT, "صادر (لمورد)")]
+    PENDING, CLEARED, BOUNCED = "pending", "cleared", "bounced"
+    STATUSES = [(PENDING, "لسه ما استحقش/ما اتصرفش"), (CLEARED, "اتصرف"), (BOUNCED, "اترفض (مرتجع)")]
+
+    direction = models.CharField("النوع", max_length=3, choices=DIRECTIONS)
+    number = models.CharField("رقم الشيك", max_length=40)
+    bank = models.CharField("البنك", max_length=80)
+    due_date = models.DateField("تاريخ الاستحقاق", db_index=True)
+    amount = models.DecimalField("المبلغ", max_digits=12, decimal_places=2)
+    box = models.ForeignKey(CashBox, on_delete=models.PROTECT, related_name="cheques", verbose_name="خزنة الشيكات")
+    entry = models.OneToOneField(CashEntry, on_delete=models.SET_NULL, null=True, blank=True, related_name="cheque",
+                                 verbose_name="الحركة")
+    customer = models.ForeignKey(Customer, on_delete=models.SET_NULL, null=True, blank=True, related_name="cheques",
+                                 verbose_name="العميل")
+    supplier = models.ForeignKey(Supplier, on_delete=models.SET_NULL, null=True, blank=True, related_name="cheques",
+                                 verbose_name="المورد")
+    description = models.CharField("البيان", max_length=200, blank=True)
+    status = models.CharField("الحالة", max_length=10, choices=STATUSES, default=PENDING, db_index=True)
+    settled_box = models.ForeignKey(CashBox, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+                                    verbose_name="اتحصّل في / اتصرف من")
+    settled_at = models.DateField("يوم الصرف/الرفض", null=True, blank=True)
+    settled_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+", verbose_name="سجّلها")
+    alerted = models.BooleanField("اتبعت تنبيه الاستحقاق", default=False, editable=False)
+    created_at = models.DateTimeField("وقت التسجيل", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "شيك"
+        verbose_name_plural = "الشيكات"
+        ordering = ["due_date", "id"]
+
+    def __str__(self):
+        return f"شيك {self.number} — {self.bank} — {self.amount:,.2f}"
+
+    @property
+    def party(self):
+        return self.customer or self.supplier
+
+    @classmethod
+    def register(cls, entry, info):
+        if not info:
+            raise ValidationError("الدفع بشيك: اكتب رقم الشيك وتاريخه واسم البنك")
+        info = cheque_info(info.get("no"), info.get("date"), info.get("bank"))
+        return cls.objects.create(
+            direction=cls.IN if entry.amount > 0 else cls.OUT, number=info["no"], bank=info["bank"],
+            due_date=info["date"], amount=abs(entry.amount), box=entry.box, entry=entry,
+            customer=entry.customer, supplier=entry.supplier, description=entry.description)
+
+    @transaction.atomic
+    def clear(self, box, user=None, day=None):
+        """الشيك اتصرف: الوارد بيتحوّل من خزنة الشيكات للبنك/الخزنة، والصادر بيتسحب من البنك"""
+        from .treasury import create_transfer
+        if self.status != self.PENDING:
+            raise ValidationError("الشيك ده اتسجل قبل كده")
+        if box.method in ("cheque", "shipping"):
+            raise ValidationError("اختار البنك أو الخزنة")
+        day = day or timezone.localdate()
+        note = f"صرف شيك {self.number} ({self.bank})"
+        if self.direction == self.IN:
+            create_transfer(self.box, box, self.amount, day, note, user)
+        else:
+            create_transfer(box, self.box, self.amount, day, note, user)
+        self.status, self.settled_box, self.settled_at, self.settled_by = self.CLEARED, box, day, user
+        self.save()
+
+    @transaction.atomic
+    def bounce(self, user=None, day=None):
+        """الشيك اترفض: بيطلع من خزنة الشيكات، والدفعة اللي اتسجلت بيه بتتلغي (المديونية بترجع)"""
+        if self.status != self.PENDING:
+            raise ValidationError("الشيك ده اتسجل قبل كده")
+        day = day or timezone.localdate()
+        sign = -1 if self.direction == self.IN else 1
+        CashEntry.post(self.box, sign * self.amount, "adjust", f"شيك مرتجع {self.number} ({self.bank})", date=day,
+                       customer=self.customer, supplier=self.supplier)
+        e = self.entry
+        if e is not None and e.kind == "payment" and self.customer_id:
+            pay = Payment.objects.filter(customer_id=self.customer_id, box_id=self.box_id, amount=self.amount,
+                                         date=e.date, invoice_id=e.invoice_id).order_by("-id").first()
+            if pay:
+                pay.delete()
+        if e is not None and e.kind == "supplier_payment" and self.supplier_id:
+            sp = SupplierPayment.objects.filter(supplier_id=self.supplier_id, box_id=self.box_id, amount=self.amount,
+                                                date=e.date).order_by("-id").first()
+            if sp:
+                sp.delete()
+        self.status, self.settled_at, self.settled_by = self.BOUNCED, day, user
+        self.save()
 
 
 class SupplierPayment(models.Model):
@@ -1261,11 +1373,13 @@ class SaleReturn(models.Model):
         if abs(sum((a for _b, a in refunds), ZERO) + account - total) > Decimal("0.01"):
             raise ValidationError(f"مجموع رد الفلوس لازم يساوي قيمة المرتجع ({total:,.2f})")
         plan = []
+        cheques = {str(p["box"]): p.get("cheque") for p in draft if p.get("cheque")}
         for box, amt in refunds:
             if amt > 0:
+                chq = cheques.get(str(box.pk))
                 CashEntry.post(box, -amt, "refund", f"مرتجع بيع #{self.pk}", invoice=self.invoice,
-                               customer=self.invoice.customer)
-                plan.append({"box": box.pk, "name": box.name, "amount": str(amt)})
+                               customer=self.invoice.customer, cheque=chq)
+                plan.append({"box": box.pk, "name": box.name, "amount": str(amt), **({"cheque": chq} if chq else {})})
         if account:
             plan.append({"box": "account", "name": "من الحساب", "amount": str(account)})
         self.account_amount = account
@@ -1790,13 +1904,14 @@ class EmployeeProfile(models.Model):
                                                     help_text="عدد أيام الإجازة السنوية. فاضي = من غير حد")
     monthly_leave_days = models.PositiveIntegerField("رصيد الإجازة الشهرية (يوم)", default=4, null=True, blank=True,
                                                      help_text="عدد أيام الإجازة الشهرية في كل شهر. فاضي = من غير حد")
-    shift_start = models.TimeField("ميعاد الحضور", default="10:00")
-    shift_end = models.TimeField("ميعاد الانصراف", default="18:00")
+    shift_start = models.TimeField("ميعاد الحضور", default="15:00")
+    shift_end = models.TimeField("ميعاد الانصراف", default="00:00")
     grace_minutes = models.PositiveIntegerField("سماح التأخير (دقيقة)", default=15)
-    off_days = models.CharField("أيام الإجازة الأسبوعية", max_length=20, default="4",
-                                help_text="أرقام الأيام مفصولة بفاصلة: 0 الاتنين ... 4 الجمعة، 5 السبت، 6 الحد")
-    overtime_rate = models.DecimalField("معامل الأوفر تايم", max_digits=4, decimal_places=2, default=1,
-                                        help_text="1 = نفس سعر الساعة، 1.5 = ساعة ونص")
+    off_days = models.CharField("أيام الإجازة الأسبوعية", max_length=20, default="", blank=True,
+                                help_text="أرقام الأيام مفصولة بفاصلة: 0 الاتنين ... 4 الجمعة، 5 السبت، 6 الحد. "
+                                          "فاضي = مفيش إجازة ثابتة (الإجازة 4 أيام في الشهر بطلب، واللي ما اتاخدش ليه بدل)")
+    overtime_rate = models.DecimalField("معامل الأوفر تايم", max_digits=4, decimal_places=2, default=2,
+                                        help_text="2 = الساعة بساعتين (اللائحة)، 1 = نفس سعر الساعة")
     count_overtime = models.BooleanField("يتحسب أوفر تايم", default=True)
     start_date = models.DateField("بداية حساب المرتب", default=timezone.localdate,
                                   help_text="الأيام اللي قبل التاريخ ده مش بتتحسب غياب")
@@ -1816,6 +1931,7 @@ class EmployeeProfile(models.Model):
 
 class LeaveRequest(models.Model):
     KINDS = [("monthly", "إجازة شهرية"), ("annual", "إجازة سنوية"), ("sick", "إجازة مرضي"),
+             ("death", "إجازة وفاة (درجة أولى)"), ("marriage", "إجازة زواج"),
              ("unpaid", "إجازة من غير مرتب"),
              ("permission", "إذن (ساعات)")]
     PENDING, APPROVED, REJECTED = "pending", "approved", "rejected"

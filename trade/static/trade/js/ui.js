@@ -424,3 +424,23 @@
     last = now;
   });
 })();
+
+/* الدفع بشيك: لما الخزنة المختارة نوعها "شيكات" تظهر خانات رقم الشيك وتاريخه والبنك (وبتبقى إجباري) */
+(function () {
+  function sync(form) {
+    var box = form.querySelector('select[name="box"]'), method = "";
+    if (box && box.selectedOptions[0]) method = box.selectedOptions[0].getAttribute("data-method") || "";
+    var r = form.querySelector('input[name="box"][type="radio"]:checked');
+    if (r) method = r.getAttribute("data-method") || "";
+    form.querySelectorAll(".cheque-fields").forEach(function (f) {
+      var on = method === "cheque";
+      f.style.display = on ? "" : "none";
+      f.querySelectorAll("input").forEach(function (i) { i.required = on; });
+    });
+  }
+  function all() { document.querySelectorAll("form").forEach(function (f) { if (f.querySelector(".cheque-fields")) sync(f); }); }
+  document.addEventListener("change", function (e) {
+    if (e.target && e.target.name === "box" && e.target.form) sync(e.target.form);
+  });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", all); else all();
+})();

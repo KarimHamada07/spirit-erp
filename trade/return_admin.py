@@ -213,31 +213,19 @@ class SaleReturnForm(forms.ModelForm):
         if "discount" in self.fields:
             self.fields["discount"].required = False           # فاضي = من غير خصم
         if self.instance.pk and not self.instance.is_confirmed and self.instance.refund_plan:
-            self.initial.setdefault("refund_split", json.dumps(
-                [{"box": p["box"], "amount": p["amount"]} for p in self.instance.refund_plan
-                 if p.get("box") != "account"]))
+            from .treasury import split_initial
+            self.initial.setdefault("refund_split", split_initial(self.instance.refund_plan))
 
     def clean_discount(self):
         return self.cleaned_data.get("discount") or Decimal("0")
 
     def clean_refund_split(self):
+        from django.core.exceptions import ValidationError
+        from .treasury import split_plan
         try:
-            rows = json.loads(self.cleaned_data.get("refund_split") or "[]")
-        except ValueError:
-            rows = []
-        plan = []
-        for r in rows if isinstance(rows, list) else []:
-            try:
-                amount = Decimal(str(r.get("amount") or "0"))
-            except (InvalidOperation, AttributeError):
-                amount = Decimal("0")
-            if amount <= 0:
-                continue
-            box = CashBox.objects.filter(pk=r.get("box") or 0, is_active=True).exclude(method="shipping").first()
-            if box is None:
-                raise forms.ValidationError("اختار الخزنة لكل سطر في رد الفلوس")
-            plan.append({"box": box.pk, "name": box.name, "amount": str(amount)})
-        return plan
+            return split_plan(self.cleaned_data.get("refund_split"), "اختار الخزنة لكل سطر في رد الفلوس")
+        except ValidationError as e:
+            raise forms.ValidationError(e.messages[0])
 
     def clean(self):
         data = super().clean()

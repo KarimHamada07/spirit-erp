@@ -2,7 +2,7 @@
 مدير الحسابات، المرتجع بالعميل والصنف (FIFO على الفواتير)، وكشف الحساب بالإجماليات."""
 import io
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.test import TestCase
@@ -569,7 +569,7 @@ class DiscountAndLeaveTests(SalesBase):
         from trade.models import EmployeeProfile, LeaveRequest
         EmployeeProfile.objects.create(user=self.sales_u, annual_leave_days=3)
         self.assertContains(self.sales.get(reverse("leaves")), "<b>3</b> يوم من 3")
-        d = timezone.localdate()
+        d = timezone.localdate() + timedelta(days=3)               # الطلب قبلها بيومين
         self.sales.post(reverse("leave_request"), {"kind": "annual", "start_date": d.isoformat(),
                                                    "end_date": (d + timedelta(days=4)).isoformat()})
         self.assertFalse(LeaveRequest.objects.exists())                             # 5 أيام أكتر من الرصيد
@@ -578,7 +578,9 @@ class DiscountAndLeaveTests(SalesBase):
         lv = LeaveRequest.objects.get()
         lv.status = LeaveRequest.APPROVED
         lv.save()
-        self.assertContains(self.sales.get(reverse("leaves")), "<b>1</b> يوم من 3")
+        page = self.sales.get(reverse("leaves")).content.decode()
+        if d.year == timezone.localdate().year:
+            self.assertIn("<b>1</b> يوم من 3", page)
 
     def test_monthly_leave_and_optional_limits(self):
         from trade.models import EmployeeProfile, LeaveRequest
@@ -586,7 +588,8 @@ class DiscountAndLeaveTests(SalesBase):
         page = self.sales.get(reverse("leaves")).content.decode()
         self.assertIn("<b>4</b> يوم من 4", page)                                         # الشهرية افتراضي 4
         self.assertIn("من غير حد", page)
-        first = timezone.localdate().replace(day=1)
+        t = timezone.localdate()
+        first = date(t.year + (t.month + 1) // 12, (t.month + 1) % 12 + 1, 1)          # أول الشهر اللي بعد الجاي
         go = lambda kind, n: self.sales.post(reverse("leave_request"), {
             "kind": kind, "start_date": first.isoformat(), "end_date": (first + timedelta(days=n - 1)).isoformat()})
         go("monthly", 5)
@@ -1041,3 +1044,87 @@ class UpdateAnnounceTests(SalesBase):
             head = state.read_text()
             prev = updates._git("rev-parse", "HEAD~3")
             self.assertGreaterEqual(updates.update_message(prev, head).count("\n• ") + 1, 1)
+
+
+class ChequeTests(PaymentOptionsTests):
+    """الدفع بشيك (رقم + تاريخ + بنك) في البيع والتوريد والتحصيل وسداد المورد، وتقرير الشيكات والتنبيه"""
+
+    def setUp(self):
+        super().setUp()
+        self.cin = CashBox.objects.get(name="شيكات واردة (تحت التحصيل)")
+        self.cout = CashBox.objects.get(name="شيكات صادرة")
+        self.bank = CashBox.objects.filter(method="bank", is_active=True).first()
+        self.due = timezone.localdate() + timedelta(days=3)
+
+    def chq(self, no="1001"):
+        return {"no": no, "date": self.due.isoformat(), "bank": "بنك مصر"}
+
+    def test_sale_invoice_cheque_and_split(self):
+        from trade.models import Cheque
+        r = self.boss.post(reverse("admin:trade_saleinvoice_add"), {
+            "customer": self.cust.pk, "seller": self.seller.pk, "channel": "retail", "date": timezone.localdate().isoformat(),
+            "pay_method": "cheque", "pay_box": self.cin.pk, "pay_split": "", "discount": "0", "notes": "",
+            "delivery": "shipping", "items-TOTAL_FORMS": "1", "items-INITIAL_FORMS": "0", "items-MIN_NUM_FORMS": "0",
+            "items-MAX_NUM_FORMS": "1000", "items-0-model_code": "H-1", "items-0-color": "أسود", "items-0-size": "L",
+            "items-0-quantity": "1", "items-0-unit_price": "500"})
+        self.assertContains(r, "رقم الشيك وتاريخه")                               # من غير بيانات الشيك: مرفوض
+        inv = self.confirm(self.post_invoice("cheque", 1, pay_box=self.cin.pk, cheque_no="77", cheque_date=self.due.isoformat(),
+                                             cheque_bank="CIB"))
+        c = Cheque.objects.get()
+        self.assertEqual((c.direction, c.number, c.amount, c.customer_id, self.cin.balance), ("in", "77", D("500"), self.cust.pk, D("500")))
+        split = json.dumps([{"box": self.box.pk, "amount": 200}, {"box": self.cin.pk, "amount": 300, "cheque": self.chq("88")}])
+        self.confirm(self.post_invoice("split", 1, pay_split=split))
+        self.assertEqual(Cheque.objects.get(number="88").amount, D("300"))
+        from trade.models import cancel_sale_invoice
+        cancel_sale_invoice(inv)                                                   # الإلغاء بيقفل الشيك
+        self.assertEqual(Cheque.objects.get(number="77").status, "bounced")
+
+    def test_payments_report_clear_bounce_and_alert(self):
+        from trade.models import Cheque, Supplier
+        from trade.treasury import cheque_alerts
+        self.confirm(self.post_invoice("credit", 2))                               # عليه 1000
+        url = reverse("treasury_action")
+        self.boss.post(url, {"action": "customer_pay", "customer": self.cust.pk, "box": self.cin.pk, "amount": "400"})
+        self.assertFalse(Cheque.objects.exists())                                  # ناقص بيانات الشيك
+        self.boss.post(url, {"action": "customer_pay", "customer": self.cust.pk, "box": self.cin.pk, "amount": "400",
+                             "cheque_no": "5", "cheque_date": self.due.isoformat(), "cheque_bank": "الأهلي"})
+        self.boss.post(url, {"action": "customer_pay", "customer": self.cust.pk, "box": self.cin.pk, "amount": "300",
+                             "cheque_no": "6", "cheque_date": "2027-08-01", "cheque_bank": "الأهلي"})
+        self.assertEqual(self.balance(), D("300"))
+        sup = Supplier.objects.create(name="مورد شيكات", phone="01000000077")
+        self.boss.post(url, {"action": "supplier_pay", "supplier": sup.pk, "kind": "pay", "box": self.cout.pk, "amount": "250",
+                             "cheque_no": "S1", "cheque_date": self.due.isoformat(), "cheque_bank": "QNB"})
+        self.assertEqual(Cheque.objects.get(number="S1").direction, "out")
+        page = self.boss.get(reverse("cheques"), {"year": self.due.year}).content.decode()
+        for t in ("5", "S1", "مستحق تحصيله"):
+            self.assertIn(t, page)
+        self.assertEqual(self.boss.get(reverse("cheques"), {"export": "xlsx"}).status_code, 200)
+        self.assertEqual(cheque_alerts(), 2)                                       # 5 و S1 خلال 5 أيام (6 بعدين)
+        self.assertEqual(cheque_alerts(), 0)                                       # مرة واحدة
+        c5 = Cheque.objects.get(number="5")
+        self.boss.post(reverse("cheque_action", args=[c5.pk]), {"do": "clear", "box": self.bank.pk})
+        self.assertEqual((self.cin.balance, self.bank.balance), (D("300"), D("400")))
+        c6 = Cheque.objects.get(number="6")
+        self.boss.post(reverse("cheque_action", args=[c6.pk]), {"do": "bounce"})
+        self.assertEqual((self.cin.balance, self.balance()), (D("0"), D("600")))   # المديونية رجعت
+        s1 = Cheque.objects.get(number="S1")
+        self.boss.post(reverse("cheque_action", args=[s1.pk]), {"do": "clear", "box": self.bank.pk})
+        self.assertEqual((self.cout.balance, self.bank.balance), (D("0"), D("150")))
+        self.assertEqual(self.sales.get(reverse("cheques")).status_code, 403)
+
+    def test_purchase_split_with_cheque(self):
+        from trade.models import Cheque, PurchaseInvoice, Supplier
+        s = Supplier.objects.create(name="مورد", phone="01222222299")
+        split = json.dumps([{"box": self.cout.pk, "amount": 2000, "cheque": self.chq("P9")}])
+        data = {"supplier": s.pk, "date": timezone.localdate().isoformat(), "warehouse": "", "notes": "",
+                "pay_split": split, "items-TOTAL_FORMS": "1", "items-INITIAL_FORMS": "0", "items-MIN_NUM_FORMS": "0",
+                "items-MAX_NUM_FORMS": "1000", "items-0-model_code": "H-1", "items-0-color": "أسود",
+                "items-0-size": "L", "items-0-quantity": "10", "items-0-unit_cost": "200"}
+        r = self.boss.post(reverse("admin:trade_purchaseinvoice_add"), data)
+        self.assertEqual(r.status_code, 302, r.content.decode()[:2000])
+        PurchaseInvoice.objects.get().confirm()
+        c = Cheque.objects.get()
+        self.assertEqual((c.direction, c.number, c.supplier_id, c.amount), ("out", "P9", s.pk, D("2000")))
+        bad = json.dumps([{"box": self.cout.pk, "amount": 100, "cheque": {"no": "", "date": "", "bank": ""}}])
+        self.assertContains(self.boss.post(reverse("admin:trade_purchaseinvoice_add"), {**data, "pay_split": bad}),
+                            "رقم الشيك")

@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from .exports import xlsx_response
-from .models import (AuditLog, CashBox, CashEntry, CashTransfer, ClothingModel,
+from .models import (AuditLog, CashBox, CashEntry, CashTransfer, Cheque, ClothingModel,
                      CommissionRate, CustodyDeposit, CustodySettlement, Customer,
                      Expense, OnlineOrder, OnlineOrderItem, Payment,
                      PurchaseInvoice, PurchaseItem, PurchaseReturn, PurchaseReturnItem,
@@ -168,27 +168,15 @@ class PurchaseInvoiceForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if self.instance.pk and self.instance.payment_plan:
-            self.initial.setdefault("pay_split", json.dumps(
-                [{"box": p["box"], "amount": p["amount"]} for p in self.instance.payment_plan]))
+            from .treasury import split_initial
+            self.initial.setdefault("pay_split", split_initial(self.instance.payment_plan))
 
     def clean_pay_split(self):
+        from .treasury import split_plan
         try:
-            rows = json.loads(self.cleaned_data.get("pay_split") or "[]")
-        except ValueError:
-            rows = []
-        plan = []
-        for r in rows if isinstance(rows, list) else []:
-            try:
-                amount = Decimal(str(r.get("amount") or "0"))
-            except (InvalidOperation, AttributeError):
-                amount = Decimal("0")
-            if amount <= 0:
-                continue
-            box = CashBox.objects.filter(pk=r.get("box") or 0, is_active=True).exclude(method="shipping").first()
-            if box is None:
-                raise forms.ValidationError("اختار الخزنة لكل طريقة سداد")
-            plan.append({"box": box.pk, "name": box.name, "amount": str(amount)})
-        return plan
+            return split_plan(self.cleaned_data.get("pay_split"), "اختار الخزنة لكل طريقة سداد")
+        except ValidationError as e:
+            raise forms.ValidationError(e.messages[0])
 
 
 @admin.register(PurchaseInvoice)
@@ -225,7 +213,8 @@ class PurchaseInvoiceAdmin(admin.ModelAdmin):
 
     def render_change_form(self, request, context, *args, **kwargs):
         from .sale_admin import item_rows_data
-        context["item_data"] = {"models": item_rows_data(cost=True), "box_names": {
+        from .treasury import cheque_box_ids
+        context["item_data"] = {"models": item_rows_data(cost=True), "cheque_boxes": cheque_box_ids(), "box_names": {
             b.pk: b.name for b in CashBox.objects.filter(is_active=True).exclude(method="shipping")}}
         return super().render_change_form(request, context, *args, **kwargs)
 
@@ -305,7 +294,7 @@ class ExpenseAdmin(admin.ModelAdmin):
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "box":
-            kwargs["queryset"] = CashBox.objects.filter(is_active=True).exclude(method="shipping")
+            kwargs["queryset"] = CashBox.objects.filter(is_active=True).exclude(method__in=["shipping", "cheque"])
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     @admin.display(boolean=True, description="من عهدة شخص")
@@ -412,6 +401,26 @@ class CashEntryAdmin(admin.ModelAdmin):
         return False
 
 
+@admin.register(Cheque)
+class ChequeAdmin(admin.ModelAdmin):
+    """للاطلاع والتصحيح (رقم/بنك/تاريخ). التسجيل من الدفع بخزنة شيكات، والصرف/الرفض من "تقرير الشيكات"."""
+    list_display = ("number", "bank", "direction", "party_name", "amount", "due_date", "status")
+    list_filter = ("direction", "status", "due_date")
+    search_fields = ("number", "bank", "customer__name", "supplier__name")
+    readonly_fields = ("direction", "amount", "box", "entry", "customer", "supplier", "status", "settled_box",
+                       "settled_at", "settled_by")
+
+    @admin.display(description="العميل/المورد")
+    def party_name(self, obj):
+        return obj.party or "—"
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(CashTransfer)
 class CashTransferAdmin(admin.ModelAdmin):
     list_display = ("date", "from_box", "to_box", "amount", "note", "created_by")
@@ -482,7 +491,8 @@ class PurchaseReturnAdmin(admin.ModelAdmin):
 
     def render_change_form(self, request, context, *args, **kwargs):
         from .sale_admin import item_rows_data
-        context["item_data"] = {"models": item_rows_data(cost=True), "box_names": {
+        from .treasury import cheque_box_ids
+        context["item_data"] = {"models": item_rows_data(cost=True), "cheque_boxes": cheque_box_ids(), "box_names": {
             b.pk: b.name for b in CashBox.objects.filter(is_active=True).exclude(method="shipping")}}
         if context.get("original") and context["original"].pk:
             from django.urls import reverse
@@ -538,6 +548,8 @@ class SaleReturnAdmin(admin.ModelAdmin):
         context["item_data"] = _ret.sale_return_data()
         context["item_data"]["box_names"] = {b.pk: b.name for b in CashBox.objects.filter(is_active=True)
                                              .exclude(method="shipping")}
+        from .treasury import cheque_box_ids
+        context["item_data"]["cheque_boxes"] = cheque_box_ids()
         if context.get("original") and context["original"].pk:
             from django.urls import reverse
             o = context["original"]

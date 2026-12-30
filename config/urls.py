@@ -29,6 +29,7 @@ from trade.pwa_views import manifest, offline, service_worker
 from trade.pos_views import (invoice_public, sale_approvals, pos_return_customer, return_print, pos, pos_checkout, pos_customer_prices, pos_return,
                              pos_return_lookup, sale_pdf, sale_print)
 from trade.stock_views import inventory, inventory_detail, purchase_confirm
+from trade.cheque_views import cheque_action, cheques
 from trade.treasury_views import (commissions_view, daily_close_view,
                                   treasury, treasury_action)
 from trade.data_views import customer_history as data_views_customer_history
@@ -179,6 +180,8 @@ urlpatterns = [
     path("treasury/action/", treasury_action, name="treasury_action"),
     path("treasury/daily/", daily_close_view, name="daily_close"),
     path("treasury/commissions/", commissions_view, name="commissions"),
+    path("treasury/cheques/", cheques, name="cheques"),
+    path("treasury/cheques/<int:pk>/", cheque_action, name="cheque_action"),
     path("online/", online_list, name="online_list"),
     path("online/new/", online_new, name="online_new"),
     path("online/print/", online_print, name="online_print"),

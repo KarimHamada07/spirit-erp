@@ -82,8 +82,9 @@
                  class="form-control" style="height:44px" required></div>
         <div class="col-md-3 mb-2"><label class="mb-1">طريقة الدفع</label>
           <select name="box" class="form-control" style="height:44px" required>
-            {% for b in boxes %}<option value="{{ b.pk }}">{{ b.name }}</option>{% endfor %}
+            {% for b in boxes %}<option value="{{ b.pk }}" data-method="{{ b.method }}">{{ b.name }}</option>{% endfor %}
           </select></div>
+        {% include "trade/_cheque_fields.html" %}
         <div class="col-md-3 mb-2"><label class="mb-1">التاريخ</label>
           <input name="date" type="date" value="{{ today }}" class="form-control" style="height:44px"></div>
         <div class="col-md-3 mb-2"><label class="mb-1">على فاتورة (اختياري)</label>

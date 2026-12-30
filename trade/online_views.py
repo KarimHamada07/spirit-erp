@@ -138,7 +138,7 @@ def online_detail(request, pk):
         "next_actions": [(s, label, STATUS_STYLE[s])
                          for s, label in order.allowed_next],
         "wa_link": _whatsapp_link(order.phone),
-        "boxes": CashBox.objects.filter(is_active=True),
+        "boxes": CashBox.objects.filter(is_active=True).exclude(method="cheque"),
     }
     return render(request, "trade/online_detail.html", context)
 

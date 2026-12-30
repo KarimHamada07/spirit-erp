@@ -10,18 +10,21 @@
 </form>
 <div class="card"><div class="card-body p-0"><div class="table-responsive"><table class="table mb-0">
   <thead><tr><th>الموظف</th><th>أيام الشغل</th><th>حضور</th><th>غياب</th><th>إجازات</th><th>تأخير (دقيقة)</th><th>أوفر تايم (دقيقة)</th>
-    <th>الأساسي</th><th>خصم غياب</th><th>خصم تأخير</th><th>أوفر تايم</th><th>الصافي</th><th></th></tr></thead>
+    <th>الأساسي</th><th>خصم غياب (×2)</th><th>خصم تأخير</th><th>أوفر تايم</th><th>بدل إجازة</th><th>الصافي</th><th>سلف الشهر</th><th>يتصرف</th><th></th></tr></thead>
   {% for r in rows %}{% with s=r.st %}<tr>
     <td><a href="{% url 'employee_detail' r.profile.user_id %}"><b>{{ r.profile }}</b></a></td>
     <td>{{ s.work_days }}</td><td>{{ s.present }}</td><td class="{% if s.absent %}text-danger{% endif %}">{{ s.absent }}</td>
     <td>{{ s.paid_leave }}{% if s.unpaid_leave %} + {{ s.unpaid_leave }} من غير مرتب{% endif %}</td>
-    <td>{{ s.late_minutes }}{% if s.excused %} <small class="text-muted">(إذن {{ s.excused }})</small>{% endif %}</td><td>{{ s.overtime }}</td>
+    <td>{{ s.late_minutes }}{% if s.late_days %} <small class="text-danger">({{ s.late_days|floatformat:"-2" }} يوم)</small>{% endif %}{% if s.permits %} <small class="text-muted" data-tip="أذونات ربع ساعة من غير خصم (4 في الشهر)">إذن {{ s.permits }}/4</small>{% endif %}</td><td>{{ s.overtime }}</td>
     <td>{{ s.salary|floatformat:2|intcomma }}</td><td class="text-danger">{{ s.absence_deduction|floatformat:2|intcomma }}</td>
     <td class="text-danger">{{ s.late_deduction|floatformat:2|intcomma }}</td><td>{{ s.overtime_pay|floatformat:2|intcomma }}</td>
+    <td>{% if s.leave_allowance %}{{ s.leave_allowance|floatformat:2|intcomma }} <small class="text-muted">({{ s.leave_allowance_days }} يوم)</small>{% else %}—{% endif %}</td>
     <td><b>{{ s.net|floatformat:2|intcomma }}</b></td>
+    <td class="text-danger">{% if s.advances %}{{ s.advances|floatformat:2|intcomma }}{% else %}—{% endif %}</td>
+    <td><b>{{ s.to_pay|floatformat:2|intcomma }}</b></td>
     <td>{% if r.done %}<span class="badge badge-success">اتعتمد</span>{% endif %}</td></tr>{% endwith %}
-  {% empty %}<tr><td colspan="13" class="text-muted p-3">مفيش موظفين ليهم بيانات مرتب. ضيفهم من صفحة الموظفين.</td></tr>{% endfor %}
-  {% if rows %}<tr><td colspan="11"><b>الإجمالي</b></td><td><b>{{ total|floatformat:2|intcomma }}</b></td><td></td></tr>{% endif %}
+  {% empty %}<tr><td colspan="16" class="text-muted p-3">مفيش موظفين ليهم بيانات مرتب. ضيفهم من صفحة الموظفين.</td></tr>{% endfor %}
+  {% if rows %}<tr><td colspan="12"><b>الإجمالي</b></td><td><b>{{ total|floatformat:2|intcomma }}</b></td><td colspan="3"></td></tr>{% endif %}
 </table></div></div></div>
 {% if can_approve and pending %}
 <form method="post" action="{% url 'payroll_approve' %}" class="mt-3" data-confirm="هيتسجل مرتب {{ pending }} موظف في كشف حسابهم ومصروفات الشهر. متأكد؟" data-confirm-title="اعتماد المرتبات">
@@ -29,5 +32,8 @@
   <button class="btn btn-primary btn-lg" data-tip="يسجل المرتب في كشف حساب كل موظف ويضيفه للمصروفات (مرة واحدة للشهر)">اعتمد المرتبات ({{ pending }})</button>
 </form>
 {% endif %}
-<p class="text-muted mt-3" style="font-size:13px">اليوم = المرتب ÷ 30. الغياب بيتخصم يوم، والتأخير بعد السماح والخروج بدري بيتخصموا بالدقيقة، والإذن المتوافق عليه بيغطي ساعاته. الأوفر تايم بالدقيقة × المعامل. الشهر الحالي بيتحسب لحد النهارده.</p>
+<p class="text-muted mt-3" style="font-size:13px"><b>اللائحة:</b> اليوم = المرتب ÷ 30. الغياب = خصم أجر يومين. التأخير: لحد ربع ساعة من غير خصم،
+بعده لحد ساعة = ربع يوم، لحد ساعتين = نص يوم، وأكتر = يوم. إذن ربع ساعة × 4 مرات في الشهر من غير خصم. الخروج بدري بالدقيقة.
+الأوفر تايم الساعة بساعتين: بعد الانصراف بنص ساعة لحد 7 الصبح، وقبل الحضور (من 3 ساعات لحد نص ساعة قبل الميعاد).
+بدل الإجازة الشهرية = أجر يومين لكل يوم ما اتاخدش (بيتحسب لما الشهر يخلص). السلف بتتطرح من اللي يتصرف. الشهر الحالي لحد النهارده.</p>
 {% endblock %}

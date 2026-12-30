@@ -29,7 +29,7 @@
   ItemRows({models: function () { return DATA.models; }, priceInput: true, noLimit: true});
   // طرق السداد للمورد (كاش + محفظة + ...) تحت المخزن، وفاضي = على الحساب
   var hid = document.getElementById("id_pay_split"), wh = document.getElementById("id_warehouse") || document.getElementById("id_date");
-  if (hid && wh) PaySplit({hidden: hid, anchor: wh.closest(".form-group") || wh.parentNode, names: DATA.box_names,
+  if (hid && wh) PaySplit({hidden: hid, anchor: wh.closest(".form-group") || wh.parentNode, names: DATA.box_names, cheques: DATA.cheque_boxes,
     title: "طرق السداد للمورد (اختياري)", note: "بيتخصم من الخزن ويتسجل سداد للمورد وقت التأكيد. فاضي = على الحساب"});
 })();
 </script>
