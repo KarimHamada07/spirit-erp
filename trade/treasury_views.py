@@ -12,7 +12,7 @@ from django.utils import timezone
 from .models import (CashBox, CashEntry, Customer, SaleInvoice, Supplier)
 from .treasury import (box_rows, commission_report, create_transfer, daily_close,
                        record_customer_payment, record_supplier_payment, record_supplier_refund,
-                       shipping_outstanding, shipping_pending)
+                       shipping_outstanding, shipping_pending, cheque_from_post)
 
 
 def _money(raw):
@@ -80,7 +80,8 @@ def treasury_action(request):
             if amount > balance:
                 raise ValidationError(f"المبلغ أكبر من المتبقي على العميل ({balance:.2f})")
             record_customer_payment(customer, box, amount, _date(request.POST.get("date")),
-                                    invoice=invoice, notes=request.POST.get("notes", "")[:200])
+                                    invoice=invoice, notes=request.POST.get("notes", "")[:200],
+                                    cheque=cheque_from_post(request.POST, box))
             messages.success(request, f"تم تسجيل تحصيل {amount:.2f} من {customer.name}")
 
         elif action == "supplier_pay":
@@ -94,11 +95,13 @@ def treasury_action(request):
             amount = _money(request.POST.get("amount"))
             if request.POST.get("kind") == "refund":
                 record_supplier_refund(supplier, box, amount, _date(request.POST.get("date")),
-                                       notes=request.POST.get("notes", "")[:200])
+                                       notes=request.POST.get("notes", "")[:200],
+                                       cheque=cheque_from_post(request.POST, box))
                 msg = f"اتسجل استرداد {amount:.2f} من {supplier.name}"
             else:
                 record_supplier_payment(supplier, box, amount, _date(request.POST.get("date")),
-                                        notes=request.POST.get("notes", "")[:200])
+                                        notes=request.POST.get("notes", "")[:200],
+                                        cheque=cheque_from_post(request.POST, box))
                 msg = f"تم سداد {amount:.2f} لـ {supplier.name}"
             b = supplier.balance
             msg += f" — رصيده دلوقتي: {'ليه عندنا' if b > 0 else 'لينا عنده' if b < 0 else 'خالص'} {abs(b):,.2f}"

@@ -25,7 +25,7 @@
   // رد الفلوس بأكتر من طريقة (اختياري)
   var hid = document.getElementById("id_refund_split"), rb = document.getElementById("id_refund_box");
   if (hid && rb && window.PaySplit) PaySplit({hidden: hid, anchor: rb.closest(".form-group") || rb.parentNode,
-    names: DATA.box_names, title: "رد الفلوس بأكتر من طريقة (اختياري)",
+    names: DATA.box_names, cheques: DATA.cheque_boxes, title: "رد الفلوس بأكتر من طريقة (اختياري)",
     note: "لو كتبت هنا مش محتاج تختار خزنة فوق. اللي يفضل من قيمة المرتجع بيتخصم من حساب العميل (للفواتير الآجل)"});
   // العميل ← فواتيره بس
   var invOpts = null;

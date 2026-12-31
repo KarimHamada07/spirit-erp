@@ -35,9 +35,10 @@
   <div class="mb-3">
     <label>اتحصّل في</label>
     <div class="boxes">
-      {% for b in boxes %}<label><input type="radio" name="box" value="{{ b.pk }}"{% if forloop.first %} checked{% endif %}><span>{{ b.name }}</span></label>{% endfor %}
+      {% for b in boxes %}<label><input type="radio" name="box" value="{{ b.pk }}" data-method="{{ b.method }}"{% if forloop.first %} checked{% endif %}><span>{{ b.name }}</span></label>{% endfor %}
     </div>
   </div>
+  <div class="row">{% include "trade/_cheque_fields.html" %}</div>
   <div class="row">
     <div class="col-6 mb-3"><label for="qp-date">التاريخ</label>
       <input id="qp-date" type="date" name="date" value="{{ today }}" class="form-control"></div>

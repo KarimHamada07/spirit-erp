@@ -98,6 +98,11 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
   `employee_views.py` (كشف حساب `EmployeeTxn`، الإجازات `LeaveRequest` بموافقة المدير المباشر `EmployeeProfile.manager` أو
   `approve_leaverequest`؛ `employee_views.leave_approver_qs`). اعتماد المرتبات `add_employeetxn` (مدير الحسابات/الأدمن).
   `EmployeeProfile.start_date`: اللي قبله مش غياب.
+  **لائحة الشغل** (ثوابت أول `payroll.py`): الوردية الافتراضية 3 العصر لـ 12 بالليل، التأخير شرايح (`late_fraction`: بعد السماح لحد ساعة
+  ربع يوم، لحد ساعتين نص يوم، أكتر يوم)، إذن ربع ساعة × 4 في الشهر (`PERMITS`)، الغياب = أجر يومين، الأوفر تايم ×`overtime_rate` (2)
+  بعد الانصراف بنص ساعة لحد 7 الصبح وقبل الحضور (3 ساعات لحد نص ساعة)، بدل الإجازة الشهرية = أجر يومين لكل يوم ما اتاخدش
+  (للشهر اللي خلص ولو `off_days` فاضي). الإجازات: وفاة 2 وزواج 7 مدفوعين، والشهرية/السنوية بطلب قبلها بيومين. السلفة
+  (`advance_error`) من يوم 16 وفي حدود تلت المرتب، وبتتطرح في المرتبات (`to_pay`). تطبيقها على الموظفين: `apply_work_policy [--yes]`.
 - المأموريات: `mission_views.py` (بداية/وصول/نهاية باللوكيشن، وخط السير على خريطة جوجل).
 - فاتورة التوريد في لوحة الإدارة: بنودها بالكود زي المرتجعات (`return_admin.PurchaseItemForm`، `ItemRows({noLimit: true})` من غير
   حد للكمية، وسعر الشراء الفاضي = تكلفة الصنف). اسم الصنف `Variant.__str__` بيبدأ بالكود.
@@ -124,6 +129,11 @@ DJANGO_SECRET_KEY=x python manage.py test trade      # الاختبارات بإ
 - مرتجع العميل في لوحة الإدارة: الفاتورة الأصلية والخصم اختياري (`return_admin.SaleReturnForm`)؛ من غير فاتورة الأصناف بتيجي من كل
   فواتير العميل (`sale_return_data()["customers"]`، من غير حد أيام) و`SaleReturnFormSet._pick_invoice` بيختار أحدث فاتورة فيها كل
   البنود. رد الفلوس بأكتر من طريقة (`refund_split` ← `SaleReturn.refund_plan` مسودة، و`confirm()` بيستخدمها والباقي من الحساب).
+- الشيكات: خزنة نوعها `cheque` ("شيكات واردة (تحت التحصيل)" و"شيكات صادرة"). أي `CashEntry.post` على خزنة شيكات (إلا transfer/adjust)
+  لازم `cheque={"no","date","bank"}` وبيعمل `Cheque` (وارد لو موجب، صادر لو سالب). البيانات من `treasury.cheque_from_post` (خانات
+  `cheque_no/date/bank` في `_cheque_fields.html` وبتظهر من `ui.js` لما الخزنة data-method="cheque")، أو في سطور "أكتر من طريقة"
+  (`treasury.split_plan`، `PaySplit({cheques})`)، أو `pay_method="cheque"` في فاتورة البيع. التقرير `cheque_views.cheques` (+ Excel،
+  `view_cheque`)، "اتصرف" = `Cheque.clear(box)` تحويل، "مرتجع" = `bounce()` بيلغي الدفعة. تنبيه 5 أيام `treasury.cheque_alerts` من `nightly`.
 - المصروف `Expense`: `name` و`box` (العهدة، بتتخصم بـ `CashEntry` kind `expense` مربوطة بيه وبتتحدث مع التعديل) و`description`.
   رصيد شركة الشحن والفواتير اللي ما اتحصّلتش `treasury.shipping_pending()` في الخزينة وتقفيل اليوم وملخص `nightly`.
 - بيان القص: `CutSheet` (صنف × لون قماش، بنفس معادلات شيت الإكسل كـ properties: `piece_use` = وزن الفرشة ÷ `pieces_per_spread`،

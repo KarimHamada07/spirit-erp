@@ -154,6 +154,10 @@
     if (window.jQuery && window.jQuery(b).data("select2")) window.jQuery(b).trigger("change.select2");
     var ship = document.querySelector(".form-group.field-shipping_status");
     if (ship) ship.style.display = method === "shipping" ? "" : "none";
+    ["cheque_no", "cheque_date", "cheque_bank"].forEach(function (n) {          // بيانات الشيك للدفع بشيك بس
+      var g = document.querySelector(".form-group.field-" + n);
+      if (g) g.style.display = method === "cheque" ? "" : "none";
+    });
     splitUI();
   }
   // "أكتر من طريقة": جدول (العهدة + المبلغ) والباقي بيتسجل آجل على العميل
@@ -162,7 +166,7 @@
     var m = $("#id_pay_method"), hid = $("#id_pay_split");
     if (!m || !hid || !window.PaySplit) return;
     if (!split) split = PaySplit({hidden: hid, anchor: m.closest(".form-group") || m.parentNode,
-      names: DATA.box_names, minRows: 2, note: "اللي يفضل من صافي الفاتورة بيتسجل آجل على العميل"});
+      names: DATA.box_names, cheques: DATA.cheque_boxes, minRows: 2, note: "اللي يفضل من صافي الفاتورة بيتسجل آجل على العميل"});
     split.box.style.display = m.value === "split" ? "" : "none";
   }
   if (window.jQuery) window.jQuery(document).on("change", "#id_pay_method", filterBoxes);

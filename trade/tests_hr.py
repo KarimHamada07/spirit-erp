@@ -7,6 +7,7 @@ from django.contrib.auth.models import Group, User
 from django.core.management import call_command
 from django.test import Client, TestCase
 from django.urls import reverse
+from django.db.models import F
 from django.utils import timezone
 
 from trade.models import (ActivityLog, Attendance, CashBox, CashEntry, ClothingModel, EmployeeProfile,
@@ -62,17 +63,17 @@ class PayrollTests(TestCase):
         Attendance.objects.filter(at__date=date(2026, 10, 6), kind="out").update(at=at(date(2026, 10, 6), 19, 0))
         st = month_stats(self.p, self.period, today=date(2026, 11, 1))
         self.assertEqual((st["work_days"], st["absent"], st["paid_leave"]), (26, 1, 1))
-        self.assertEqual((st["late_minutes"], st["overtime"]), (30, 60))
-        self.assertEqual(st["absence_deduction"], D("200.00"))            # 6000/30
-        self.assertEqual(st["late_deduction"], D("12.50"))                # 200/480 × 30
-        self.assertEqual(st["overtime_pay"], D("25.00"))
-        self.assertEqual(st["net"], D("5812.50"))
+        self.assertEqual((st["late_minutes"], st["overtime"]), (30, 30))   # الأوفر تايم بعد الانصراف بنص ساعة
+        self.assertEqual(st["absence_deduction"], D("400.00"))            # الغياب = أجر يومين (6000/30 × 2)
+        self.assertEqual(st["late_deduction"], D("50.00"))                # تأخير 45 دقيقة = ربع يوم
+        self.assertEqual(st["overtime_pay"], D("25.00"))                  # 30 دقيقة × 200/480 × 2
+        self.assertEqual(st["net"], D("5575.00"))
 
         n = approve_payroll(self.period, self.mgr, today=date(2026, 11, 1))
         self.assertEqual(n, 1)
         self.assertEqual(approve_payroll(self.period, self.mgr, today=date(2026, 11, 1)), 0)  # مرة واحدة
-        self.assertTrue(Expense.objects.filter(amount=D("5812.50")).exists())
-        self.assertEqual(balance(self.emp), D("5812.50"))
+        self.assertTrue(Expense.objects.filter(amount=D("5575.00")).exists())
+        self.assertEqual(balance(self.emp), D("5575.00"))
 
     def test_days_before_start_date_are_not_absent(self):
         self.p.start_date = date(2026, 10, 20)
@@ -91,7 +92,7 @@ class PayrollTests(TestCase):
     def test_statement_advance_and_pages(self):
         box = CashBox.objects.get(name="كاش المحل")
         r = self.mgr_c.post(reverse("employee_txn_add", args=[self.emp.pk]),
-                            {"kind": "advance", "amount": "500", "box": box.pk})
+                            {"kind": "advance", "amount": "500", "box": box.pk, "date": "2026-10-20"})
         self.assertEqual(r.status_code, 302)
         self.assertEqual(balance(self.emp), D("-500"))
         self.assertEqual(CashEntry.objects.get(kind="salary").amount, D("-500"))
@@ -125,7 +126,8 @@ class DirectManagerLeaveTests(TestCase):
         emp, emp_c = login("worker")
         boss, boss_c = login("supervisor")          # مالوش صلاحية عامة، بس هو المدير المباشر
         EmployeeProfile.objects.create(user=emp, monthly_salary=D("5000"), manager=boss)
-        emp_c.post(reverse("leave_request"), {"kind": "annual", "start_date": "2026-12-01"})
+        emp_c.post(reverse("leave_request"), {"kind": "annual",
+                                              "start_date": (timezone.localdate() + timedelta(days=5)).isoformat()})
         lv = LeaveRequest.objects.get()
         page = boss_c.get(reverse("leaves")).content.decode()
         self.assertIn("worker", page)
@@ -279,7 +281,7 @@ class OvernightWorkDayTests(PayrollTests):
                                   latitude=0, longitude=0, inside=True)
         st = month_stats(self.p, self.period, today=date(2026, 11, 1))
         row = next(r for r in st["days"] if r["date"] == d)
-        self.assertEqual((row["status"], row["early"], row["overtime"]), ("حضور", 0, 9 * 60))   # 18:00 ← 3:00
+        self.assertEqual((row["status"], row["early"], row["overtime"]), ("حضور", 0, 9 * 60 - 30))   # 18:30 ← 3:00
         nxt = next(r for r in st["days"] if r["date"] == d + timedelta(days=2))   # 2 أكتوبر جمعة إجازة
         self.assertEqual(nxt["status"], "غياب")                          # الانصراف ماعملش يوم حضور تاني
 
@@ -310,3 +312,62 @@ class LeaveReportEditTests(TestCase):
         self.assertEqual(self.emp_c.post(reverse("leave_edit", args=[lv.pk]), {"delete": "1"}).status_code, 403)
         self.mgr_c.post(reverse("leave_edit", args=[lv.pk]), {"delete": "1"})
         self.assertFalse(LeaveRequest.objects.filter(pk=lv.pk).exists())
+
+
+class WorkPolicyTests(PayrollTests):
+    """لائحة الشغل: شرايح التأخير، إذن ربع ساعة × 4، الأوفر تايم قبل وبعد، بدل الإجازة، الإجازات والسلف"""
+
+    test_month_calculation = None        # اختبار الوردية القديمة (10 لـ 6) مش للائحة دي
+
+    def setUp(self):
+        super().setUp()
+        self.p.shift_start, self.p.shift_end, self.p.off_days = time(15), time(0), ""
+        self.p.save()
+
+    def test_late_tiers_and_permits(self):
+        from trade.payroll import late_fraction
+        self.assertEqual([late_fraction(m, 15) for m in (15, 16, 60, 61, 120, 121)],
+                         [D("0"), D("0.25"), D("0.25"), D("0.5"), D("0.5"), D("1")])
+        for day, m in ((1, 25), (2, 20), (3, 30), (4, 18), (5, 22)):    # 5 أيام تأخير ربع ساعة بعد السماح
+            self.punch(date(2026, 10, day), 15, m, 23, 59)
+        Attendance.objects.filter(kind="out").update(at=F("at") + timedelta(minutes=1))   # 12 بالليل بالظبط
+        st = month_stats(self.p, self.period, today=date(2026, 10, 6))
+        self.assertEqual((st["permits"], st["late_days"]), (4, D("0.25")))   # 4 أذونات، والخامس ربع يوم
+
+    def test_overtime_windows_double(self):
+        d = date(2026, 10, 1)
+        self.punch(d, 12, 0, 23, 0)
+        Attendance.objects.filter(kind="out").update(at=at(d + timedelta(days=1), 2, 30))
+        st = month_stats(self.p, self.period, today=d + timedelta(days=1))
+        self.assertEqual(st["overtime"], 150 + 120)        # 12:00 ← 2:30 الضهر + 12:30 ← 2:30 الفجر
+        self.assertEqual(st["overtime_pay"], (D("200") / 540 * 270 * 2).quantize(D("0.01")))
+
+    def test_absence_double_and_leave_allowance(self):
+        self.p.start_date = date(2026, 9, 1)
+        self.p.save()
+        d = date(2026, 10, 1)
+        while d.month == 10:
+            if d.day not in (5, 6, 7):
+                self.punch(d, 15, 0, 23, 59)
+            d += timedelta(days=1)
+        LeaveRequest.objects.create(user=self.emp, kind="monthly", start_date=date(2026, 10, 5),
+                                    end_date=date(2026, 10, 5), status="approved")
+        st = month_stats(self.p, self.period, today=date(2026, 11, 2))
+        self.assertEqual((st["absent"], st["monthly_leave"], st["leave_allowance_days"]), (2, 1, 3))
+        self.assertEqual(st["absence_deduction"], D("800.00"))
+        self.assertEqual(st["leave_allowance"], D("1200.00"))
+
+    def test_leave_rules_and_advance_rules(self):
+        from trade.payroll import advance_error
+        today = timezone.localdate()
+        self.emp_c.post(reverse("leave_request"), {"kind": "monthly", "start_date": today.isoformat()})
+        self.assertFalse(LeaveRequest.objects.exists())                # لازم قبلها بيومين
+        self.emp_c.post(reverse("leave_request"), {"kind": "marriage", "start_date": "2027-03-01",
+                                                   "end_date": "2027-03-10"})
+        self.assertFalse(LeaveRequest.objects.exists())                # الزواج أقصاه 7
+        self.emp_c.post(reverse("leave_request"), {"kind": "death", "start_date": today.isoformat(),
+                                                   "end_date": (today + timedelta(days=1)).isoformat()})
+        self.assertEqual(LeaveRequest.objects.get().kind, "death")
+        self.assertIn("نص الشهر", advance_error(self.emp, D("100"), date(2026, 10, 10)))
+        self.assertEqual(advance_error(self.emp, D("2000"), date(2026, 10, 16)), "")
+        self.assertIn("تلت المرتب", advance_error(self.emp, D("2001"), date(2026, 10, 16)))

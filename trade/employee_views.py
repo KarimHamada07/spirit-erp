@@ -1,5 +1,5 @@
 """الموظفين: كشف الحساب، المرتبات من البصمة، والإجازات والأذونات"""
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import admin, messages
@@ -16,7 +16,7 @@ from .customer_views import _period, statement_response
 from .models import leave_balance
 from .models import CashBox, CashEntry, EmployeeProfile, EmployeeTxn, LeaveRequest
 from .notify import fmt, log_event
-from .payroll import approve_payroll, balance, employee_statement, payroll_rows
+from .payroll import advance_error, approve_payroll, balance, employee_statement, payroll_rows
 
 User = get_user_model()
 
@@ -55,7 +55,7 @@ def employee_detail(request, user_id):
         "profile": getattr(emp, "employee", None), "rows": list(reversed(rows)), "balance": running,
         "can_add": request.user.has_perm("trade.add_employeetxn"),
         "kinds": [k for k in EmployeeTxn.KINDS if k[0] != "salary"],
-        "boxes": CashBox.objects.filter(is_active=True).exclude(method="shipping"),
+        "boxes": CashBox.objects.filter(is_active=True).exclude(method__in=["shipping", "cheque"]),
         "today": timezone.localdate().isoformat(), "is_me": emp.pk == request.user.pk})
 
 
@@ -93,9 +93,14 @@ def employee_txn_add(request, user_id):
         d = date.fromisoformat(request.POST.get("date", ""))
     except ValueError:
         d = timezone.localdate()
+    if kind == "advance":
+        err = advance_error(emp, amount, d)
+        if err:
+            messages.error(request, err)
+            return redirect("employee_detail", user_id=user_id)
     box = None
     if kind in ("advance", "payment"):
-        box = CashBox.objects.filter(pk=request.POST.get("box") or 0, is_active=True).first()
+        box = CashBox.objects.filter(pk=request.POST.get("box") or 0, is_active=True).exclude(method="cheque").first()
         if box is None:
             messages.error(request, "اختار الخزنة اللي الفلوس طلعت منها")
             return redirect("employee_detail", user_id=user_id)
@@ -201,6 +206,13 @@ def leave_request(request):
             messages.error(request, "اكتب عدد ساعات الإذن")
             return redirect("leaves")
         d2 = d1
+    from .payroll import LEAVE_NOTICE_DAYS, PAID_LEAVE_MAX
+    if kind in ("annual", "monthly") and d1 < timezone.localdate() + timedelta(days=LEAVE_NOTICE_DAYS):
+        messages.error(request, f"طلب الإجازة لازم يبقى قبلها بـ {LEAVE_NOTICE_DAYS} يوم على الأقل")
+        return redirect("leaves")
+    if kind in PAID_LEAVE_MAX and (d2 - d1).days + 1 > PAID_LEAVE_MAX[kind]:
+        messages.error(request, f"{dict(LeaveRequest.KINDS)[kind]} أقصاها {PAID_LEAVE_MAX[kind]} يوم (مدفوعة الأجر)")
+        return redirect("leaves")
     if kind in ("annual", "monthly"):
         if kind == "monthly" and (d1.year, d1.month) != (d2.year, d2.month):
             messages.error(request, "الإجازة الشهرية لازم تبقى في نفس الشهر (اعمل طلب لكل شهر)")

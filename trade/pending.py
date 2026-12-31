@@ -44,6 +44,12 @@ def pending_items(user):
     from .employee_views import leave_approver_qs
     add("leaves", "طلبات إجازة مستنية موافقتك", leave_approver_qs(user).count(),
         reverse("leaves"), "fas fa-umbrella-beach")
+    if user.has_perm("trade.view_cheque"):
+        from datetime import timedelta
+        from .models import Cheque
+        add("cheques", "شيكات مستحقة أو قرب ميعادها (5 أيام)",
+            Cheque.objects.filter(status=Cheque.PENDING, due_date__lte=today + timedelta(days=5)).count(),
+            reverse("cheques"), "fas fa-money-check")
     if user.has_perm("trade.receive_purchase"):
         add("purchase_receipts", "فواتير توريد مستنية استلام المخزن",
             PurchaseInvoice.objects.filter(is_confirmed=False, receipt_status="").count(),

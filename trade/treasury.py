@@ -23,6 +23,8 @@ DEFAULT_BOXES = [
     ("محفظة كريم", "wallet", "كريم"),
     ("تحويل بنكي", "bank", "المحل"),
     ("شركة الشحن", "shipping", "شركة الشحن"),
+    ("شيكات واردة (تحت التحصيل)", "cheque", "واردة"),
+    ("شيكات صادرة", "cheque", "صادرة"),
 ]
 DEFAULT_SELLERS = [
     ("خالد فلكس", True),
@@ -32,7 +34,7 @@ DEFAULT_SELLERS = [
 ]
 # نوع الخزنة -> طريقة الدفع المسجلة على الدفعة
 PAYMENT_METHOD_FOR_BOX = {"cash": "cash", "instapay": "instapay", "wallet": "wallet",
-                          "bank": "transfer", "shipping": "shipping"}
+                          "bank": "transfer", "shipping": "shipping", "cheque": "cheque"}
 
 
 # العهد لكل نوع سداد في فاتورة البيع (بتتعمل لو مش موجودة بنفس النوع والشخص؛ تقدر تقفل أي واحدة من "الخزن")
@@ -78,27 +80,29 @@ def ensure_defaults(using="default", **kwargs):
 
 @transaction.atomic
 def record_sale_payments(invoice, allocations):
-    """allocations = [(box, amount)]. الكاش لازم يتدفع كله. الآجل ممكن يتدفع جزء ويفضل الباقي على العميل."""
+    """allocations = [(box, amount)] أو [(box, amount, cheque)] لو الدفع بشيك. الكاش لازم يتدفع كله.
+    الآجل ممكن يتدفع جزء ويفضل الباقي على العميل."""
+    allocations = [tuple(a) + (None,) * (3 - len(a)) for a in allocations]
     total = invoice.total
-    paid = sum((amt for _, amt in allocations), ZERO)
+    paid = sum((a[1] for a in allocations), ZERO)
     if invoice.payment_type == "cash":
         if paid != total:
             raise ValidationError(f"مجموع طرق الدفع ({paid:.2f}) لازم يساوي إجمالي الفاتورة ({total:.2f})")
-        for box, amt in allocations:
+        for box, amt, chq in allocations:
             if amt > 0:
                 CashEntry.post(box, amt, "sale", f"بيع #{invoice.pk}",
-                               invoice=invoice, customer=invoice.customer)
+                               invoice=invoice, customer=invoice.customer, cheque=chq)
         return
     if paid > total:
         raise ValidationError("المدفوع أكبر من إجمالي الفاتورة")
-    for box, amt in allocations:
+    for box, amt, chq in allocations:
         if amt > 0:
             record_customer_payment(invoice.customer, box, amt, invoice.date,
-                                    invoice=invoice, notes="مقدم")
+                                    invoice=invoice, notes="مقدم", cheque=chq)
 
 
 @transaction.atomic
-def record_customer_payment(customer, box, amount, pay_date=None, invoice=None, notes=""):
+def record_customer_payment(customer, box, amount, pay_date=None, invoice=None, notes="", cheque=None):
     """تحصيل من عميل: بيتسجل كدفعة على حسابه (وبيسقط من كشف حسابه) وكحركة في الخزنة"""
     amount = Decimal(amount)
     if amount <= 0:
@@ -108,12 +112,12 @@ def record_customer_payment(customer, box, amount, pay_date=None, invoice=None, 
         customer=customer, invoice=invoice, box=box, amount=amount, date=pay_date,
         method=PAYMENT_METHOD_FOR_BOX[box.method], notes=notes[:200])
     CashEntry.post(box, amount, "payment", f"تحصيل من {customer.name}", date=pay_date,
-                   invoice=invoice, customer=customer)
+                   invoice=invoice, customer=customer, cheque=cheque)
     return payment
 
 
 @transaction.atomic
-def record_supplier_payment(supplier, box, amount, pay_date=None, notes=""):
+def record_supplier_payment(supplier, box, amount, pay_date=None, notes="", cheque=None):
     """سداد للمورد. ينفع يبقى أكتر من المستحق: الزيادة بتبقى دفعة مقدمة تحت الحساب (رصيده بيبقى سالب = لينا عنده)"""
     amount = Decimal(amount)
     if amount <= 0:
@@ -122,12 +126,12 @@ def record_supplier_payment(supplier, box, amount, pay_date=None, notes=""):
     payment = SupplierPayment.objects.create(supplier=supplier, box=box, amount=amount,
                                              date=pay_date, notes=notes[:200])
     CashEntry.post(box, -amount, "supplier_payment", f"سداد {supplier.name}", date=pay_date,
-                   supplier=supplier)
+                   supplier=supplier, cheque=cheque)
     return payment
 
 
 @transaction.atomic
-def record_supplier_refund(supplier, box, amount, pay_date=None, notes=""):
+def record_supplier_refund(supplier, box, amount, pay_date=None, notes="", cheque=None):
     """المورد رجّعلنا فلوس من اللي دفعناه مقدم (داخلة الخزنة). مينفعش أكتر من اللي لينا عنده"""
     amount = Decimal(amount)
     if amount <= 0:
@@ -139,7 +143,8 @@ def record_supplier_refund(supplier, box, amount, pay_date=None, notes=""):
     pay_date = pay_date or timezone.localdate()
     payment = SupplierPayment.objects.create(supplier=supplier, box=box, amount=amount, kind=SupplierPayment.REFUND,
                                              date=pay_date, notes=notes[:200])
-    CashEntry.post(box, amount, "supplier_refund", f"استرداد من {supplier.name}", date=pay_date, supplier=supplier)
+    CashEntry.post(box, amount, "supplier_refund", f"استرداد من {supplier.name}", date=pay_date, supplier=supplier,
+                   cheque=cheque)
     return payment
 
 
@@ -296,3 +301,78 @@ def commission_report(year, month):
     rows.sort(key=lambda r: (-r["total"], r["seller"]))
     return {"start": start, "end": end, "rates": rates, "rows": rows,
             "grand_commission": sum((r["commission"] for r in rows), ZERO)}
+
+
+def cheque_from_post(data, box, prefix="cheque_"):
+    """بيانات الشيك من فورم (cheque_no / cheque_date / cheque_bank) لو الخزنة شيكات، وإلا None"""
+    from .models import cheque_info
+    if box is None or box.method != "cheque":
+        return None
+    return cheque_info(data.get(prefix + "no"), data.get(prefix + "date"), data.get(prefix + "bank"))
+
+
+def cheques_due(days=5, today=None):
+    """الشيكات اللي لسه ما اتصرفتش وتاريخها خلال days يوم (أو عدّى)"""
+    from datetime import timedelta
+    from .models import Cheque
+    today = today or timezone.localdate()
+    return Cheque.objects.filter(status=Cheque.PENDING, due_date__lte=today + timedelta(days=days)).select_related(
+        "customer", "supplier")
+
+
+def cheque_alerts(today=None):
+    """تنبيه تليجرام قبل الاستحقاق بـ 5 أيام (مرة واحدة لكل شيك). بيرجّع عدد الشيكات"""
+    from .notify import fmt, log_event
+    rows = list(cheques_due(5, today).filter(alerted=False))
+    if not rows:
+        return 0
+    today = today or timezone.localdate()
+    lines = ["🧾 شيكات قرب ميعادها (خلال 5 أيام):"]
+    for c in rows:
+        left = (c.due_date - today).days
+        when = "النهارده" if left == 0 else (f"عدّى {-left} يوم" if left < 0 else f"بعد {left} يوم")
+        lines.append(f"{'⬅️ وارد من' if c.direction == 'in' else '➡️ صادر لـ'} {c.party or '—'}: {fmt(c.amount)} — "
+                     f"شيك {c.number} {c.bank} — {c.due_date:%d/%m} ({when})")
+    log_event("\n".join(lines), audience="accountant")
+    type(rows[0]).objects.filter(pk__in=[c.pk for c in rows]).update(alerted=True)
+    return len(rows)
+
+
+def split_plan(raw, box_error="اختار الخزنة لكل طريقة"):
+    """سطور "أكتر من طريقة" (JSON من pay_split.js) ← [{"box", "name", "amount", "cheque"?}] بعد التحقق.
+    سطر على خزنة شيكات لازم بيانات الشيك. بيرمي ValidationError."""
+    import json
+    from decimal import InvalidOperation
+    from .models import cheque_info
+    try:
+        rows = json.loads(raw or "[]")
+    except ValueError:
+        rows = []
+    plan = []
+    for r in rows if isinstance(rows, list) else []:
+        try:
+            amount = Decimal(str(r.get("amount") or "0"))
+        except (InvalidOperation, AttributeError):
+            amount = ZERO
+        if amount <= 0:
+            continue
+        box = CashBox.objects.filter(pk=r.get("box") or 0, is_active=True).exclude(method="shipping").first()
+        if box is None:
+            raise ValidationError(box_error)
+        line = {"box": box.pk, "name": box.name, "amount": str(amount)}
+        if box.method == "cheque":
+            c = r.get("cheque") or {}
+            line["cheque"] = cheque_info(c.get("no"), c.get("date"), c.get("bank"))
+        plan.append(line)
+    return plan
+
+
+def split_initial(plan):
+    """القيمة الأولية لجدول "أكتر من طريقة" من خطة متسجلة"""
+    import json
+    return json.dumps([{k: p[k] for k in ("box", "amount", "cheque") if k in p}
+                       for p in plan or [] if p.get("box") != "account"])
+
+
+def cheque_box_ids():
+    return list(CashBox.objects.filter(is_active=True, method="cheque").values_list("pk", flat=True))

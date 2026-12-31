@@ -41,7 +41,7 @@ _CUSTODY = ["view_custodydeposit", "add_custodydeposit",
 _EXPENSES = ["view_expense", "add_expense", "change_expense"]
 _TREASURY_READ = ["view_cashbox", "view_cashentry", "view_cashtransfer", "view_supplierpayment",
                   "view_seller", "view_commissionrate"]
-_TREASURY_ACT = ["add_cashtransfer", "add_supplierpayment"]
+_TREASURY_ACT = ["add_cashtransfer", "add_supplierpayment", "view_cheque", "change_cheque"]
 _RETURNS_SALE = ["view_salereturn", "add_salereturn", "change_salereturn",
                  "view_salereturnitem", "add_salereturnitem", "change_salereturnitem"]
 _RETURNS_PURCHASE = ["view_purchasereturn", "add_purchasereturn", "change_purchasereturn",

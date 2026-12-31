@@ -35,6 +35,13 @@ def summary(day):
     ship, pend = shipping_outstanding(), shipping_pending()
     if ship or pend:
         lines.append(f"🚚 رصيد شركة الشحن: {fmt(ship)}" + (f" — {len(pend)} فاتورة لسه ما اتحصّلتش" if pend else ""))
+    from trade.treasury import cheques_due
+    chq = list(cheques_due(5, day + timedelta(days=1)))
+    if chq:
+        i = sum(c.amount for c in chq if c.direction == "in")
+        o = sum(c.amount for c in chq if c.direction == "out")
+        lines.append(f"🧾 شيكات مستحقة/قرب ميعادها: {len(chq)}" + (f" — وارد {fmt(i)}" if i else "")
+                     + (f" — صادر {fmt(o)}" if o else ""))
     low = Variant.objects.filter(model__is_active=True, quantity__lte=F("model__low_stock_level")).count()
     if low:
         lines.append(f"📦 {low} صنف قرب يخلص أو خلص")
@@ -79,4 +86,6 @@ class Command(BaseCommand):
                                        caption=f"💾 نسخة احتياطية {day:%d/%m/%Y}")
             sent = " واتبعتت لتليجرام" if ok else f" (ما اتبعتتش لتليجرام: {detail[:80]})"
         log_event(text + f"\n💾 النسخة الاحتياطية اتعملت ({size_kb:,.0f} KB){sent}")
+        from trade.treasury import cheque_alerts
+        cheque_alerts()                     # تنبيه المحاسب بالشيكات قبل استحقاقها بـ 5 أيام
         self.stdout.write(self.style.SUCCESS(f"تمام: {path}{sent}"))

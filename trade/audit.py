@@ -9,7 +9,7 @@ from django.db import models, transaction
 from django.db.models.signals import post_delete, post_save, pre_delete, pre_save
 from django.dispatch import receiver
 
-from .models import (AuditLog, CashBox, CashTransfer, ClothingModel, CommissionRate, CustodyClearance,
+from .models import (AuditLog, CashBox, CashTransfer, Cheque, ClothingModel, CommissionRate, CustodyClearance,
                      CustodyDeposit, CustodyHolder, CustodySettlement, Customer, EmployeeProfile, EmployeeTxn,
                      Expense, LeaveRequest, MaterialPurchase, OnlineOrder, Payment, ProductImage,
                      ProductionOrder, PurchaseInvoice, PurchaseReturn, SaleInvoice, SaleReturn, Seller,
@@ -27,7 +27,7 @@ TRACKED = [ClothingModel, Variant, Customer, Supplier, PurchaseInvoice, SaleInvo
 AUDIT_ONLY = [SaleReturn, PurchaseReturn, SupplierPayment, CashTransfer, MaterialPurchase, ProductionOrder,
               CustodyHolder, CustodyClearance, LeaveRequest, EmployeeTxn, EmployeeProfile, StockCount,
               WebOrder, ProductImage, HeroSlide, ShippingZone, StoreSettings, Seller, CommissionRate, CashBox,
-              CutSheet]
+              CutSheet, Cheque]
 TRACKED += AUDIT_ONLY
 # حقول مش بتتسجل: كلمات السر، أوقات تلقائية، وكميات المخزن (بتتغير مع كل بيع، وبيتسجل سببها في الفاتورة)
 SKIP = {"id", "password", "last_login", "date_joined", "created_at", "updated_at", "created_by"}

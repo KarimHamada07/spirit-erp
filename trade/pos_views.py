@@ -100,11 +100,11 @@ def pos(request):
         "today": timezone.localdate().isoformat(),
         "can_date": request.user.has_perm("trade.change_invoice_date"),
         "deliveries": SaleInvoice.DELIVERY,
-        "boxes": CashBox.objects.filter(is_active=True),
+        "boxes": CashBox.objects.filter(is_active=True).exclude(method="cheque"),
         "channels": SaleInvoice.CHANNELS,
         "can_edit_price": request.user.has_perm("trade.change_sale_price"),
         "can_return": request.user.has_perm("trade.add_salereturn"),
-        "return_boxes": CashBox.objects.filter(is_active=True).exclude(method="shipping"),
+        "return_boxes": CashBox.objects.filter(is_active=True).exclude(method__in=["shipping", "cheque"]),
     }
     return render(request, "trade/pos.html", context)
 
@@ -119,7 +119,7 @@ def _parse_payments(raw):
         if p.get("box") == "account":
             account += amount
             continue
-        box = CashBox.objects.filter(pk=p.get("box"), is_active=True).first()
+        box = CashBox.objects.filter(pk=p.get("box"), is_active=True).exclude(method="cheque").first()
         if box is None:
             raise ValidationError("طريقة الدفع غير صحيحة")
         if amount > 0:
@@ -664,7 +664,7 @@ def pos_return(request):
                 if p.get("box") == "account":
                     account += amt
                 elif amt > 0:
-                    box = CashBox.objects.filter(pk=p.get("box"), is_active=True).exclude(method="shipping").first()
+                    box = CashBox.objects.filter(pk=p.get("box"), is_active=True).exclude(method__in=["shipping", "cheque"]).first()
                     if box is None:
                         raise ValidationError("اختار الخزنة اللي هترد منها الفلوس")
                     boxes.append([box, amt])
@@ -745,7 +745,7 @@ def sale_approvals(request):
         try:
             with transaction.atomic():
                 if request.POST.get("decision") == "approve":
-                    allocations = [(CashBox.objects.get(pk=p["box"]), Decimal(p["amount"]))
+                    allocations = [(CashBox.objects.get(pk=p["box"]), Decimal(p["amount"]), p.get("cheque"))
                                    for p in inv.payment_plan if p.get("box") != "account"]
                     inv.approval, inv.approved_by = "approved", request.user
                     inv.save()

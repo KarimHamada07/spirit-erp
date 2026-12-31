@@ -75,6 +75,7 @@ MENU = [
         ("طلبات تصفية العهد", "custody_approvals", "fas fa-clipboard-check",
          "trade.approve_custodyclearance"),
         ("المصروفات", "admin:trade.expense", "fas fa-receipt", "trade.view_expense"),
+        ("الشيكات", "cheques", "fas fa-money-check", "trade.view_cheque"),
         ("العمولات", "commissions", "fas fa-percent", "trade.view_cashentry"),
     ]),
     ("التقارير", [
